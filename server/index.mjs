@@ -14,6 +14,20 @@ import { fileURLToPath } from "node:url";
 import { getLinkPreview } from "./linkPreview.mjs";
 import { resolveChessPreview, resolvePreview } from "./resolve.mjs";
 
+// Link previews make best-effort relay/HTTP connections in the background. A
+// failed relay should never take the whole gateway down.
+const BENIGN_WS_CLOSE =
+  "WebSocket was closed before the connection was established";
+process.on("uncaughtException", (error) => {
+  // nostr-tools closes a WebSocket from its connection-timeout callback; ws
+  // reports that as an async error. It is harmless for a preview fetch.
+  if (error instanceof Error && error.message.includes(BENIGN_WS_CLOSE)) return;
+  console.error("uncaughtException", error);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("unhandledRejection", reason);
+});
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const config = {
@@ -271,7 +285,8 @@ const serveStatic = async (req, res, pathname) => {
     if (!info.isFile()) return false;
 
     const ext = path.extname(filePath).toLowerCase();
-    const immutable = decoded.startsWith("/static/");
+    const immutable =
+      decoded.startsWith("/static/") || decoded.startsWith("/assets/");
     res.writeHead(200, {
       "content-type": MIME[ext] || "application/octet-stream",
       "content-length": info.size,

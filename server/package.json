@@ -7,6 +7,7 @@
     "start": "node index.mjs"
   },
   "dependencies": {
-    "nostr-tools": "^2.23.5"
+    "nostr-tools": "^2.26.1",
+    "ws": "^8.23.1"
   }
 }

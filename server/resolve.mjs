@@ -4,8 +4,31 @@
 // injecting, and so the relay/caching policy lives in one place.
 
 import { nip19, SimplePool } from "nostr-tools";
+import { useWebSocketImplementation } from "nostr-tools/pool";
+import WebSocket from "ws";
 
-const pool = new SimplePool();
+// Node 22's built-in WebSocket (undici) can recurse in nostr-tools' relay
+// error path and crash the gateway. Use ws instead, and never let a close()
+// during the CONNECTING phase throw from a connection-timeout callback.
+class SafeWebSocket extends WebSocket {
+  close(code, reason) {
+    if (this.readyState === WebSocket.CONNECTING) {
+      // ws throws if close() is called before the handshake completes.
+      // Abort the socket instead; nostr-tools only needs it gone.
+      try {
+        this.terminate();
+      } catch {
+        // already closed
+      }
+      return;
+    }
+    super.close(code, reason);
+  }
+}
+
+useWebSocketImplementation(SafeWebSocket);
+
+const pool = new SimplePool({ websocketImplementation: SafeWebSocket });
 
 const DEFAULT_RELAYS =
   "wss://relay.formstr.app,wss://relay.damus.io,wss://relay.primal.net,wss://nos.lol,wss://relay.nostr.wirednet.jp,wss://nostr-01.yakihonne.com,wss://nostr21.com";
