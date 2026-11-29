@@ -1,5 +1,6 @@
 services:
   pollerama-web:
+    image: ${POLLERAMA_IMAGE:-pollerama-web:local}
     build:
       context: .
       args:

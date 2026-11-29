@@ -83,6 +83,16 @@ npmjs is consistently slow from the build host, use a mirror:
 NPM_MIRROR=https://registry.npmmirror.com docker compose build
 ```
 
+**Small production hosts should not build.** The runtime image is ~232 MB, but
+the build stage installs ~1.4 GB of `node_modules` and can OOM or fill the disk.
+Build locally/CI and ship the image instead:
+
+```bash
+HOST=root@your-server REMOTE_DIR=/opt/nostr-polls ./scripts/deploy-web.sh
+```
+
+See `docs/deploy.md` for the full deploy/recovery notes.
+
 ## Behaviour
 
 - resolved preview: `x-preview: hit`, `Cache-Control: public, s-maxage=300, stale-while-revalidate=86400`
