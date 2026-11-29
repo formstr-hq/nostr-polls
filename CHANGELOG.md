@@ -1,3 +1,14 @@
+# 2.5.0
+
+- Chess is here: play the computer (Easy/Medium/Hard) or a friend over Nostr, with full legal rules, move history, PGN, and replayable games.
+- Rated multiplayer with verifiable Elo. Checkmate, stalemate, and draw-by-rule only need one signed result; resignations and agreed draws need both players.
+- Trust is applied by the client when calculating Elo, not as a permission gate. The ratings page opens on All-time and defaults to “My Web of Trust only” when you have a WoT.
+- Private chess invites: create a private link, send a direct challenge, or publish an open challenge. Private links are unlisted and the link is the way in.
+- Encrypted chess: encrypt the moves with a key in the invite link. Casual encrypted games keep the moves private; rated encrypted games reveal the key in the signed result so the game can be replayed and verified.
+- Chess invite links unfurl with a preview such as “Daniel is challenging you to a game of chess” (or “private encrypted game”).
+- Chess gets a wider desktop board and a responsive board that no longer clips ranks/files.
+- Removed 2048 and Overdrive.
+
 # 2.4.0
 
 - Android App Links: tapping a pollerama.fun link now opens Pollerama instead of the browser. Links to profiles, notes, polls, articles, music, movies, packs, messages and games route straight to the right screen.
