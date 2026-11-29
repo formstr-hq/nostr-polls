@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import type { Event } from "@formstr/local-relay";
 import { collectOnce } from "../../../dataLayer/collect";
 import { encodeInputLog } from "../../core/inputLogCodec";
@@ -10,11 +11,11 @@ import {
   verifySudokuStreak,
 } from "../streak";
 
-jest.mock("../../../dataLayer/collect", () => ({
-  collectOnce: jest.fn(),
+vi.mock("../../../dataLayer/collect", () => ({
+  collectOnce: vi.fn(),
 }));
 
-const mockedCollectOnce = collectOnce as jest.MockedFunction<typeof collectOnce>;
+const mockedCollectOnce = vi.mocked(collectOnce);
 
 function solvingLog(seed: string): GameInput[] {
   const { puzzle, solution } = getSudokuPuzzle(seed);

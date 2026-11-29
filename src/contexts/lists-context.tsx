@@ -838,7 +838,9 @@ export function ListProvider({ children }: { children: ReactNode }) {
       chunks.push(sources.slice(i, i + WOT_TWO_DEGREE_CHUNK));
     }
 
-    const worker = new Worker(new URL("../utils/wot-worker", import.meta.url));
+    const worker = new Worker(new URL("../utils/wot-worker.ts", import.meta.url), {
+      type: "module",
+    });
     wotWorkerRef.current = worker;
     worker.postMessage({
       type: "init",
@@ -1014,7 +1016,9 @@ export function ListProvider({ children }: { children: ReactNode }) {
       // which is exactly how a first hop ends up looking contact-list-sized.
       const filter: Filter = { kinds: [3], authors: follows };
 
-      const worker = new Worker(new URL("../utils/wot-worker", import.meta.url));
+      const worker = new Worker(new URL("../utils/wot-worker.ts", import.meta.url), {
+      type: "module",
+    });
       wotWorkerRef.current = worker;
       // Seed the union with whatever we already have so a sparse fetch can only
       // ever add to the web of trust, never shrink it (e.g. a backfill that comes

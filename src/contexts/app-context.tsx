@@ -1,5 +1,5 @@
 import { ReactNode, createContext, useRef, useState, useMemo, useCallback, useEffect } from "react";
-import { Event } from "nostr-tools/lib/types/core";
+import type { Event } from "nostr-tools/lib/types/core";
 import { Profile } from "../nostr/types";
 import { dataLayer, type Filter, type ObserveHandle } from "@formstr/local-relay";
 import { contentPolicy } from "../utils/contentPolicy";

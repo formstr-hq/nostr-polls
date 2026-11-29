@@ -30,7 +30,6 @@ RUN --mount=type=cache,target=/app/node_modules \
       echo "yarn install failed three times; falling back to npm ci"; \
       npm ci --legacy-peer-deps --no-audit --no-fund --fetch-timeout=600000 --fetch-retries=5'
 COPY . .
-ENV GENERATE_SOURCEMAP=false
 RUN --mount=type=cache,target=/app/node_modules \
     yarn build
 

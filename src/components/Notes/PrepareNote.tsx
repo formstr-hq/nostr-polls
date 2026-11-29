@@ -11,7 +11,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { useNavigate } from "react-router-dom";
 import { dataLayer } from "@formstr/local-relay";
-import { EventPointer } from "nostr-tools/lib/types/nip19";
+import type { EventPointer } from "nostr-tools/lib/types/nip19";
 import PollResponseForm from "../PollResponse/PollResponseForm";
 import { useRelayRefresh } from "../../dataLayer/hooks";
 import {

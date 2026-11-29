@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { TextDecoder, TextEncoder } from "util";
-import "@testing-library/jest-dom";
+import "@testing-library/jest-dom/vitest";
 
 Object.assign(globalThis, { TextDecoder, TextEncoder });
 
@@ -24,3 +24,30 @@ window.matchMedia = function matchMedia(query: string): MediaQueryList {
     dispatchEvent: () => false,
   } as MediaQueryList;
 };
+
+// jsdom lacks these browser observers used by the shell/virtualized lists.
+if (!globalThis.ResizeObserver) {
+  class MockResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.defineProperty(globalThis, "ResizeObserver", {
+    value: MockResizeObserver,
+    configurable: true,
+  });
+}
+if (!globalThis.IntersectionObserver) {
+  class MockIntersectionObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  }
+  Object.defineProperty(globalThis, "IntersectionObserver", {
+    value: MockIntersectionObserver,
+    configurable: true,
+  });
+}

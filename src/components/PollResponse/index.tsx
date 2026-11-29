@@ -1,14 +1,14 @@
 import { useNavigate, useParams } from "react-router-dom";
 import PollResponseForm from "./PollResponseForm";
 import { useEffect, useState } from "react";
-import { Event } from "nostr-tools/lib/types/core";
+import type { Event } from "nostr-tools/lib/types/core";
 import { Box, Button, CircularProgress } from "@mui/material";
 import { useNotification } from "../../contexts/notification-context";
 import { NOTIFICATION_MESSAGES } from "../../constants/notifications";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { dataLayer } from "@formstr/local-relay";
 import { nip19 } from "nostr-tools";
-import { EventPointer } from "nostr-tools/lib/types/nip19";
+import type { EventPointer } from "nostr-tools/lib/types/nip19";
 
 export const PollResponse = () => {
   const { eventId: neventId } = useParams();

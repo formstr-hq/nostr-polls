@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import { TetrisEngine, TetrisAction } from "../../tetris/engine";
 import { verifyReplay } from "../replayEngine";
 import { DeterministicGame, GameInput } from "../types";
@@ -84,7 +85,7 @@ describe("live-vs-replay determinism", () => {
 
   test("freezes elapsed time while paused and resumes continuously", () => {
     let wall = 0;
-    const spy = jest.spyOn(performance, "now").mockImplementation(() => wall);
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => wall);
     try {
       wall = 1000;
       const r = new InputRecorder(); // startedAt = 1000
@@ -117,7 +118,7 @@ describe("live-vs-replay determinism", () => {
 
   test("reset clears pause state", () => {
     let wall = 0;
-    const spy = jest.spyOn(performance, "now").mockImplementation(() => wall);
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => wall);
     try {
       const r = new InputRecorder();
       r.pause();
@@ -148,7 +149,7 @@ function simulateLiveWithPauses<TAction extends string>(
   frameIntervalMs: number
 ): { score: number; stateHash: string; inputLog: GameInput[]; pauseCount: number } {
   let wall = 0;
-  const spy = jest.spyOn(performance, "now").mockImplementation(() => wall);
+  const spy = vi.spyOn(performance, "now").mockImplementation(() => wall);
   try {
     const engine = gameFactory();
     engine.init(seed);

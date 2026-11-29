@@ -14,7 +14,7 @@ import {
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import RepeatIcon from "@mui/icons-material/Repeat";
-import { Event } from "nostr-tools/lib/types/core";
+import type { Event } from "nostr-tools/lib/types/core";
 import { nip19 } from "nostr-tools";
 import { useNavigate } from "react-router-dom";
 import { useAppContext } from "../../../hooks/useAppContext";

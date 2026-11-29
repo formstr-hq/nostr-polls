@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Tooltip, Typography } from "@mui/material";
 import { useAppContext } from "../../../hooks/useAppContext";
-import { Event } from "nostr-tools/lib/types/core";
+import type { Event } from "nostr-tools/lib/types/core";
 import { signEvent } from "../../../nostr";
 import { useRelays } from "../../../hooks/useRelays";
 import { FlashOn } from "@mui/icons-material";

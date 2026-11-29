@@ -1,17 +1,18 @@
+import { vi } from "vitest";
 import { Event } from "nostr-tools";
 import { dataLayer } from "@formstr/local-relay";
 import { collectOnce } from "../../dataLayer/collect";
 
-jest.mock("@formstr/local-relay", () => ({
-  dataLayer: { fetchReplaceable: jest.fn() },
+vi.mock("@formstr/local-relay", () => ({
+  dataLayer: { fetchReplaceable: vi.fn() },
 }));
 
-jest.mock("../../dataLayer/collect", () => ({
-  collectOnce: jest.fn(),
+vi.mock("../../dataLayer/collect", () => ({
+  collectOnce: vi.fn(),
 }));
 
-const mockFetchReplaceable = dataLayer.fetchReplaceable as jest.Mock;
-const mockCollectOnce = collectOnce as jest.Mock;
+const mockFetchReplaceable = vi.mocked(dataLayer.fetchReplaceable);
+const mockCollectOnce = vi.mocked(collectOnce);
 
 import {
   fetchPaytoEvent,
@@ -68,7 +69,7 @@ function routeCollect(handlers: {
 
 describe("fetchPaytoEvent", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     registerPaytoOwnPubkey(null);
     mockFetchReplaceable.mockResolvedValue(null);
   });
@@ -94,7 +95,7 @@ describe("fetchPaytoEvent", () => {
 
   it("re-probes after a memoized miss outlives its TTL", async () => {
     const pk = uniquePubkey();
-    const nowSpy = jest.spyOn(Date, "now");
+    const nowSpy = vi.spyOn(Date, "now");
     nowSpy.mockReturnValue(1_000_000);
 
     await expect(fetchPaytoEvent(pk)).resolves.toBeNull();
@@ -129,14 +130,14 @@ describe("fetchPaytoEvent", () => {
 
     await expect(fetchPaytoEvent(pk)).resolves.toBe(event);
 
-    const kinds = mockCollectOnce.mock.calls.map((c) => c[0][0].kinds[0]);
+    const kinds = mockCollectOnce.mock.calls.map((c) => c[0]![0]!.kinds![0]!);
     expect(kinds).toContain(10002);
     expect(kinds).toContain(10133);
     // The scoped leg must carry the author filter.
     const scopedCall = mockCollectOnce.mock.calls.find(
       (c) => c[0][0].authors?.length
     );
-    expect(scopedCall[0][0].authors).toEqual([pk]);
+    expect(scopedCall![0]![0]!.authors).toEqual([pk]);
   });
 
   it("self-read resolves from the scoped leg and skips the warm step", async () => {
@@ -147,7 +148,7 @@ describe("fetchPaytoEvent", () => {
 
     await expect(fetchPaytoEvent(pk)).resolves.toBe(event);
 
-    const kinds = mockCollectOnce.mock.calls.map((c) => c[0][0].kinds[0]);
+    const kinds = mockCollectOnce.mock.calls.map((c) => c[0]![0]!.kinds![0]!);
     expect(kinds).not.toContain(10002); // self path never warms
     expect(mockCollectOnce).toHaveBeenCalledTimes(2); // scoped + authorless race
   });

@@ -42,10 +42,10 @@ function setCachedPreview(url: string, data: LinkPreviewData | null) {
 const FETCH_TIMEOUT_MS = 8000;
 
 // Web: the pollerama-web gateway fetches the page server-side (browsers can't
-// read cross-origin HTML). Override with REACT_APP_LINK_PREVIEW_ENDPOINT when
+// read cross-origin HTML). Override with VITE_LINK_PREVIEW_ENDPOINT when
 // the SPA is served from somewhere else (e.g. `npm start`).
 const LINK_PREVIEW_ENDPOINT =
-  process.env.REACT_APP_LINK_PREVIEW_ENDPOINT || "/api/link-preview";
+  import.meta.env.VITE_LINK_PREVIEW_ENDPOINT || "/api/link-preview";
 
 function faviconFor(url: string): string {
   try {

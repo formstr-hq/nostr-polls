@@ -21,7 +21,9 @@ export const useMiningWorker = ( difficulty: number) => {
         if(workerRef.current) {
             workerRef.current.terminate()
         }
-        const worker = new Worker(new URL("../utils/mining-worker", import.meta.url))
+        const worker = new Worker(new URL("../utils/mining-worker.ts", import.meta.url), {
+          type: "module",
+        })
         trackerRef.current = new MiningTracker()
         workerRef.current = worker
         const tracker = trackerRef.current

@@ -9,7 +9,7 @@ import {
   TableContainer,
   TableRow,
 } from "@mui/material";
-import { Event } from "nostr-tools/lib/types/core";
+import type { Event } from "nostr-tools/lib/types/core";
 import { useEffect } from "react";
 import { useAppContext } from "../../hooks/useAppContext";
 import OverlappingAvatars from "../Common/OverlappingAvatars";

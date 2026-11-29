@@ -6,7 +6,7 @@ import { Box, Button, CircularProgress, Typography, Alert } from "@mui/material"
 import RefreshIcon from "@mui/icons-material/Refresh";
 import LockOpenIcon from "@mui/icons-material/LockOpen";
 import { dataLayer } from "@formstr/local-relay";
-import { EventPointer } from "nostr-tools/lib/types/nip19";
+import type { EventPointer } from "nostr-tools/lib/types/nip19";
 import { decryptPrivateNote, viewKeyFromHex } from "../../nostr/privateNote";
 
 interface PrivateNoteProps {

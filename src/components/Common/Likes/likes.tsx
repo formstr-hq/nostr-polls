@@ -14,7 +14,7 @@ import FavoriteBorder from "@mui/icons-material/FavoriteBorder";
 import AddReactionOutlined from "@mui/icons-material/AddReactionOutlined";
 import EmojiPicker, { EmojiStyle, Theme } from "emoji-picker-react";
 import { useAppContext } from "../../../hooks/useAppContext";
-import { Event, EventTemplate } from "nostr-tools/lib/types/core";
+import type { Event, EventTemplate } from "nostr-tools/lib/types/core";
 import { signEvent } from "../../../nostr";
 import { useRelays } from "../../../hooks/useRelays";
 import { useUserContext } from "../../../hooks/useUserContext";

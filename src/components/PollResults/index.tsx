@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from "react-router-dom";
-import { Filter } from "nostr-tools/lib/types/filter";
-import { Event } from "nostr-tools/lib/types/core";
+import type { Filter } from "nostr-tools/lib/types/filter";
+import type { Event } from "nostr-tools/lib/types/core";
 import { useRelays } from "../../hooks/useRelays";
 import { useEffect, useRef, useState } from "react";
 import { Box, CircularProgress, Typography } from "@mui/material";

@@ -4,9 +4,10 @@
 
 The **runtime image is only ~232 MB**, but the Docker build stage is heavy:
 
-- `node_modules` is ~1.4 GB.
+- `node_modules` is still ~1.1 GB (MUI/Capacitor dominate).
 - Yarn/npm download caches and BuildKit layers add more.
-- A React Scripts production build peaks at several hundred MB of RAM.
+- Even a Vite build needs the full dependency install, though the compile step
+  itself is only a few seconds.
 
 On a small VPS, an on-server `docker compose up --build` can therefore fill the
 disk with build cache or push the host into swap/OOM. The final image is not

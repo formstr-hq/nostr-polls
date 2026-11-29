@@ -36,7 +36,9 @@ export function bootstrapDataLayer(): DataLayer {
 
   // Webpack 5 emits a same-origin worker chunk for this URL form (proven by the
   // existing mining worker); loads under http(s)/capacitor origins alike.
-  const worker = new Worker(new URL("../worker/relay.worker", import.meta.url));
+  const worker = new Worker(new URL("../worker/relay.worker.ts", import.meta.url), {
+    type: "module",
+  });
   const baseChannel = workerChannel(worker);
 
   // Wrap the channel to watch the worker boundary for moments when it can newly
