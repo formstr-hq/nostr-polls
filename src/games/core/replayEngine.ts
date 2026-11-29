@@ -12,7 +12,7 @@ const MAX_TICKS = 225_000;
  * `{seed, inputLog}` and compare the result to the claimed score.
  *
  * Ticking doesn't stop at the last input: a game with passive tick-driven
- * state (Tetris gravity, Overdrive's continuous motion) keeps changing after
+ * state (Tetris gravity, continuous-motion games) keeps changing after
  * the player's last keypress until it actually ends — stopping at the last
  * input would under-simulate that trailing stretch and produce a wrong
  * score/hash for any session that didn't happen to end exactly on an input.

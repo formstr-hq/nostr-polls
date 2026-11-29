@@ -23,6 +23,7 @@ reverse proxy → pollerama-web :8080
 | `/note/:nevent` / `/note/:note` | kind 1 (post/reply) or 1068 (poll) preview |
 | `/feeds/articles/:naddr` | kind 30023 preview |
 | `/result/:id`, `/respond/:id` | poll preview |
+| `/feeds/games/chess/game/:gameId?host=<pubkey>` | chess challenge preview: resolves the kind-33405 challenge and the creator's kind-0 profile, then renders "Name is challenging you to a game of chess" for a private link or direct challenge, "Name is challenging you to a private encrypted game of chess" for an encrypted link, or "Name is looking for a chess opponent" for an open challenge |
 | `/p/:id` | `noindex,nofollow`, no preview |
 | `/api/link-preview?url=` | OG metadata (JSON) for links inside notes; includes direct video files when the page exposes one |
 | `/og-default.png` | bundled fallback card |
@@ -41,6 +42,8 @@ reverse proxy → pollerama-web :8080
 | `RELAY_TIMEOUT_MS` | `10000` | per-lookup relay timeout |
 | `PREVIEW_CACHE_MS` | `86400000` | in-memory preview TTL |
 | `PREVIEW_CACHE_MAX` | `5000` | max cached previews |
+| `CHESS_PREVIEW_CACHE_MS` | `60000` | in-memory chess invite preview TTL |
+| `CHESS_PREVIEW_CACHE_MAX` | `1000` | max cached chess invite previews |
 | `DEFAULT_OG_IMAGE` | `${SITE_URL}/og-default.png` | override the fallback card |
 | `SITE_NAME` | `Pollerama` | `og:site_name` |
 | `APP_TITLE` | `Pollerama — The fun Nostr client` | title for the homepage and other non-event pages |
@@ -58,6 +61,7 @@ yarn build
 SITE_URL=http://localhost:8080 node server/index.mjs
 
 curl -s http://localhost:8080/note/<identifier> | grep -oE 'property="og:[^"]*" content="[^"]*"'
+curl -s 'http://localhost:8080/feeds/games/chess/game/<gameId>?host=<creatorPubkey>' | grep -oE '<title>[^<]*</title>|property="og:title" content="[^"]*"'
 curl -sI http://localhost:8080/og-default.png
 curl -s http://localhost:8080/healthz
 ```

@@ -135,7 +135,7 @@ export class TetrisEngine implements DeterministicGame<TetrisAction> {
   }
 
   /** Level, and thus gravity speed, is a pure function of an already-tracked
-   *  deterministic value (lines cleared) — same pattern as Overdrive's
+   *  deterministic value (lines cleared) — same pattern as other
    *  distance-based speed ramp. No RNG, no wall-clock: identical on replay. */
   private level(): number {
     return Math.floor(this.totalLinesCleared / LINES_PER_LEVEL);

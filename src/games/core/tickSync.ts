@@ -12,7 +12,7 @@ import { DeterministicGame, FIXED_STEP_MS } from "./types";
  * fewer ticks than `verifyReplay` will when it re-derives ticks purely from
  * that timestamp — a discrepancy invisible in play but fatal on replay:
  * gravity/motion lands the piece or car a tick apart, which for a
- * proximity-based collision (Overdrive) or lock-timing (Tetris) reliably
+ * proximity-based collision or lock-timing (Tetris) reliably
  * cascades into a different score.
  */
 export class TickSync<TAction extends string = string> {

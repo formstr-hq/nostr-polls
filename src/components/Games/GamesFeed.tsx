@@ -4,19 +4,17 @@ import { Box, Button, Card, CardContent, Chip, Stack, Typography } from "@mui/ma
 import { useNavigate } from "react-router-dom";
 import SportsEsportsIcon from "@mui/icons-material/SportsEsports";
 import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
+import PeopleIcon from "@mui/icons-material/People";
 import { useUserContext } from "../../hooks/useUserContext";
 import { getMyTodayScore, getDailySeed, todayUtcIso } from "../../games/core/scoreEvents";
 import type { DeterministicGame, GameInput } from "../../games/core/types";
 import type { LeaderboardVerifier } from "../../games/core/useDailyLeaderboard";
-import { Twenty48Engine } from "../../games/twenty48/engine";
 import { TetrisEngine } from "../../games/tetris/engine";
-import { RacerEngine } from "../../games/racer/engine";
 import { SudokuEngine, getSudokuPuzzle } from "../../games/sudoku/engine";
-import Twenty48Replay from "../../games/twenty48/Replay";
 import TetrisReplay from "../../games/tetris/Replay";
-import RacerReplay from "../../games/racer/Replay";
 import SudokuReplay from "../../games/sudoku/Replay";
 import { SUDOKU_GAME_ID, hasStreak, verifySudokuStreak } from "../../games/sudoku/streak";
+import { useChessRating } from "../../games/chess/elo";
 import GameLeaderboardModal from "./GameLeaderboardModal";
 
 interface GameDefinition {
@@ -35,25 +33,11 @@ interface GameDefinition {
 // reference still avoids handing it a fresh closure every render for no reason.
 const GAMES: GameDefinition[] = [
   {
-    id: "2048",
-    label: "2048",
-    path: "2048",
-    factory: () => new Twenty48Engine(),
-    ReplayView: Twenty48Replay,
-  },
-  {
     id: "tetris",
     label: "Tetris",
     path: "tetris",
     factory: () => new TetrisEngine(),
     ReplayView: TetrisReplay,
-  },
-  {
-    id: "racer",
-    label: "Overdrive",
-    path: "racer",
-    factory: () => new RacerEngine(),
-    ReplayView: RacerReplay,
   },
   {
     id: "sudoku",
@@ -162,14 +146,90 @@ function GameCard({
   );
 }
 
+function ChessGameCard() {
+  const { user } = useUserContext();
+  const navigate = useNavigate();
+  const rating = useChessRating(user?.pubkey);
+  const tint = useSectionColorAt(2);
+
+  return (
+    <Card>
+      <CardContent>
+        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+          <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.25, minWidth: 0 }}>
+            <Box
+              sx={{
+                width: 40,
+                height: 40,
+                borderRadius: "13px",
+                background: tint.fill,
+                color: tint.on,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 26,
+                lineHeight: 1,
+                flexShrink: 0,
+              }}
+            >
+              ♞
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Stack direction="row" alignItems="center" spacing={0.75} sx={{ flexWrap: "wrap", rowGap: 0.5 }}>
+                <Typography variant="h6">Chess</Typography>
+                <Chip size="small" variant="outlined" label="Single & multiplayer" />
+                <Chip size="small" variant="outlined" color="primary" label="Verifiable Elo" />
+              </Stack>
+              <Typography variant="body2" color="text.secondary">
+                Play the computer or a friend. Every rated move and result is a signed
+                Nostr event; Elo is recomputed from the certificate chain.
+              </Typography>
+              {user && (
+                <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.4 }}>
+                  Your {rating.chain.verified ? "verified" : "unverified"} Elo:{" "}
+                  {rating.loading ? "…" : rating.chain.rating}
+                  {!rating.loading ? ` · ${rating.chain.games} rated` : ""}
+                </Typography>
+              )}
+            </Box>
+          </Box>
+        </Stack>
+        <Stack direction="row" spacing={1} sx={{ mt: 1.25, flexWrap: "wrap", rowGap: 1 }}>
+          <Button size="small" variant="contained" onClick={() => navigate("/feeds/games/chess/bot")}>
+            Play vs bot
+          </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<PeopleIcon />}
+            onClick={() => navigate("/feeds/games/chess/multiplayer")}
+          >
+            Multiplayer
+          </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<EmojiEventsIcon />}
+            onClick={() => navigate("/feeds/games/chess/ratings")}
+          >
+            Ratings
+          </Button>
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function GamesFeed() {
   return (
     <Box sx={{ p: 1.25, pt: 1.5, overflowY: "auto", height: "100%" }}>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, px: 0.5 }}>
-        Everyone gets the same board today — scores are verified by replaying each
-        run's recorded moves against the daily seed, not by trusting a server.
+        Daily games are replay-verified against the day's seed. Chess practice is
+        recorded and shareable; rated chess uses mutually signed results and a
+        WoT-gated, verifiable Elo chain.
       </Typography>
       <Stack spacing={1.25}>
+        <ChessGameCard />
         {GAMES.map((g) => (
           <GameCard key={g.id} {...g} />
         ))}

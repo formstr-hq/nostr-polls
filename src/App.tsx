@@ -69,10 +69,13 @@ import MusicFeed from "./components/Feed/MusicFeed";
 import PlaylistDetail from "./components/Music/PlaylistDetail";
 import SharedPlaylistDetail from "./components/Music/SharedPlaylistDetail";
 import GamesFeed from "./components/Games/GamesFeed";
-import Twenty48Board from "./games/twenty48/Board";
 import TetrisBoard from "./games/tetris/Board";
-import RacerBoard from "./games/racer/Board";
 import SudokuBoard from "./games/sudoku/Board";
+import ChessHome from "./games/chess/Home";
+import ChessBotBoard from "./games/chess/BotBoard";
+import ChessLobby from "./games/chess/Lobby";
+import ChessGameScreen from "./games/chess/GameScreen";
+import ChessRatings from "./games/chess/Ratings";
 import { PlaybackProvider } from "./contexts/PlaybackContext";
 import { PlaylistsProvider } from "./contexts/playlists-context";
 import { DraftsProvider } from "./contexts/drafts-context";
@@ -174,6 +177,8 @@ function AppContent() {
   const isDesktop = useMediaQuery(muiTheme.breakpoints.up("md"));
   const isWide = useMediaQuery(muiTheme.breakpoints.up("lg"));
   const section = useSectionColor();
+  const isChessSection = location.pathname.startsWith("/feeds/games/chess");
+  const centerMaxWidth = isChessSection ? 1000 : CENTER_MAX_WIDTH;
   const prevPubkeyRef = React.useRef<string | null | undefined>(undefined);
 
   React.useEffect(() => {
@@ -243,10 +248,18 @@ function AppContent() {
             <Route path="music/:playlistId" element={<ByParams><PlaylistDetail /></ByParams>} />
             <Route path="explore" element={<ExploreHub />} />
             <Route path="games" element={<GamesFeed />} />
-            <Route path="games/2048" element={<Twenty48Board />} />
+            <Route path="games/2048" element={<Navigate to="/feeds/games" replace />} />
+            <Route path="games/racer" element={<Navigate to="/feeds/games" replace />} />
             <Route path="games/tetris" element={<TetrisBoard />} />
-            <Route path="games/racer" element={<RacerBoard />} />
             <Route path="games/sudoku" element={<SudokuBoard />} />
+            <Route path="games/chess" element={<ChessHome />} />
+            <Route path="games/chess/bot" element={<ChessBotBoard />} />
+            <Route path="games/chess/multiplayer" element={<ChessLobby />} />
+            <Route path="games/chess/ratings" element={<ChessRatings />} />
+            <Route
+              path="games/chess/game/:gameId"
+              element={<ByParams><ChessGameScreen /></ByParams>}
+            />
 
             <Route element={<Outlet />}>
               <Route path="movies" element={<MoviesFeed />} />
@@ -278,7 +291,7 @@ function AppContent() {
           sx={{
             flex: 1,
             minWidth: 0,
-            maxWidth: CENTER_MAX_WIDTH,
+            maxWidth: centerMaxWidth,
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
@@ -294,7 +307,7 @@ function AppContent() {
           </Box>
           <MiniPlayer />
         </Box>
-        {isWide && <RightRail />}
+        {isWide && !isChessSection && <RightRail />}
       </Box>
     );
   }

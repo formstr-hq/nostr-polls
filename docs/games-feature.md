@@ -1,10 +1,14 @@
 # Games feature — plan & status
 
-A "fun" section: daily-seeded 2048, Tetris, Overdrive, and Sudoku with a
-leaderboard that's provable without a server — scores are verified by replaying
-each run's recorded inputs against the day's seed, client-side, by anyone.
-Protocol spec: `docs/nip-game-scores.md` (kind 33404). Anti-bot hardening
-deliberately deferred (see below).
+A "fun" section. **Current lineup: Chess (single-player + rated multiplayer),
+Tetris, and Sudoku.** 2048 and Overdrive were removed in November 2026 because
+they were not being played; their engines/routes/components are gone. The
+remaining daily games use a leaderboard that is provable without a server —
+scores are verified by replaying each run's recorded inputs against the day's
+seed, client-side, by anyone. Protocol spec: `docs/nip-game-scores.md` (kind
+33404). Anti-bot hardening deliberately deferred (see below); Chess uses a
+separate signed-Elo protocol with client-side WoT weighting
+(`docs/chess-feature.md`).
 
 ## Nostr kinds
 - **Game score = kind 33404** (addressable) — one event per `(pubkey, gameId, dateIso)`
@@ -41,7 +45,7 @@ deliberately deferred (see below).
 ## Phase 1 — shared core — DONE
 
 Seed/PRNG/input-recording/replay/publish infrastructure every game plugs into,
-so 2048 and Tetris (and any future game) don't each reimplement it.
+so Tetris, Sudoku, and future games don't each reimplement it.
 
 **Files (new)**
 - `src/games/core/types.ts` — `DeterministicGame` interface every engine
@@ -251,3 +255,40 @@ verification share the same board).
 - **Cheap input-timing heuristics** as a lighter first-line signal (human
   jitter, no frame-perfect intervals) — mentioned during design as a
   near-zero-cost complement to full replay verification, not yet implemented.
+
+## Phase 8 — Chess + verifiable Elo with client-side WoT weighting — DONE
+
+Chess is the first game with both a single-player and a real multiplayer mode,
+and the first with a rating system rather than a daily high score. Full details
+live in `docs/chess-feature.md`.
+
+- **Rules** — `chess.js` supplies the complete rule set: castling, en passant,
+  promotion, check/checkmate, stalemate, 50-move, threefold repetition, and
+  insufficient material. The wrapper in `src/games/chess/engine.ts` exposes
+  SAN history, UCI moves, PGN, deterministic bot play, and undo for practice.
+- **Single player** — choose colour and depth (1/2/3), play the deterministic
+  computer, copy the PGN, or publish a replayable kind-33408 training record.
+  Practice is explicitly unrated.
+- **Multiplayer** — signed challenge (33405), join (33406), immutable move
+  events (1077), and result certificates (33407). Checkmate/stalemate/draw by
+  rule are self-proving from the signed moves — one result certificate is
+  enough. Resignations and agreed draws require both players to sign the same
+  result document. The game screen replays the move log live; a "Verify game"
+  dialog re-simulates the whole game and checks authorship, legality, result
+  consistency, and anchors.
+- **Client-side WoT Elo** — rated games are never gated by trust. Private link,
+  direct-to-friend, and open challenges are supported, all rated or casual; a
+  private link needs no opponent npub. The joiner records both contact
+  snapshots when available, and the client applies the shared-follow trust
+  weight (30%–100%) when calculating Elo. The ratings page defaults to a “My
+  Web of Trust only” leaderboard filter; unknown clusters are hidden from that
+  view.
+- **Ratings UI** — a verifiable leaderboard, per-player chain lookup, match
+  history with rating deltas and WoT scores, and a "My Web of Trust only" filter
+  so a viewer can hide accounts outside their own social graph.
+- **Files (new)** — `src/games/chess/{engine,protocol,ratingMath,trust,elo,
+  useChessGame,useChessLobby}.ts`, the shared `Board.tsx`, `PlayerChip.tsx`,
+  `Home.tsx`, `BotBoard.tsx`, `Lobby.tsx`, `GameScreen.tsx`, `Ratings.tsx`,
+  and `__tests__/chess.test.ts`.
+- **Files (modified)** — `src/App.tsx` (routes), `src/components/Games/
+  GamesFeed.tsx` (chess card), `package.json` + lockfiles (`chess.js`).

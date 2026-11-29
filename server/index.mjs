@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getLinkPreview } from "./linkPreview.mjs";
-import { resolvePreview } from "./resolve.mjs";
+import { resolveChessPreview, resolvePreview } from "./resolve.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -365,6 +365,32 @@ const server = createServer(async (req, res) => {
         noindex: true,
       }),
       "public, max-age=0, must-revalidate"
+    );
+    return;
+  }
+
+  const chessMatch = pathname.match(/^\/feeds\/games\/chess\/game\/([^/]+)\/?$/);
+  if (chessMatch) {
+    const gameId = decodeURIComponent(chessMatch[1]);
+    const host = url.searchParams.get("host") || "";
+    const preview = await resolveChessPreview(gameId, host).catch(() => null);
+    const title = preview?.title || "Chess challenge on Pollerama";
+    const description =
+      preview?.description ||
+      "A chess game on Nostr. Open the link to accept or watch the game.";
+    sendHtml(
+      req,
+      res,
+      renderHtml({
+        title,
+        description,
+        image: defaultImageUrl(),
+        url: `${config.siteUrl}${pathname}${url.search}`,
+      }),
+      preview
+        ? "public, max-age=0, s-maxage=300, stale-while-revalidate=86400"
+        : "no-store",
+      { "x-preview": preview ? "hit" : "miss" }
     );
     return;
   }
