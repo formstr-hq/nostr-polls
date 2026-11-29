@@ -1,6 +1,9 @@
 services:
   pollerama-web:
-    build: .
+    build:
+      context: .
+      args:
+        NPM_MIRROR: ${NPM_MIRROR:-}
     container_name: pollerama-web
     ports:
       - "127.0.0.1:${PORT:-8080}:8080"

@@ -76,6 +76,13 @@ Set `SITE_URL` to the public origin. The service binds to `127.0.0.1:8080`, so
 put any reverse proxy in front of it. No hostnames, certificates or upstream
 configuration are committed here.
 
+The build retries slow registry fetches and falls back to the npm lockfile. If
+npmjs is consistently slow from the build host, use a mirror:
+
+```bash
+NPM_MIRROR=https://registry.npmmirror.com docker compose build
+```
+
 ## Behaviour
 
 - resolved preview: `x-preview: hit`, `Cache-Control: public, s-maxage=300, stale-while-revalidate=86400`
