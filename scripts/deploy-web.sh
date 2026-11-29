@@ -27,6 +27,7 @@ docker save "$IMAGE" | gzip -1 | ssh "$HOST" "gunzip | docker load"
 echo "==> Restarting $REMOTE_DIR without building"
 ssh "$HOST" "cd '$REMOTE_DIR' && \
   git pull --ff-only && \
+  rm -f docker-compose.override.yml && \
   POLLERAMA_IMAGE='$IMAGE' docker compose up -d --no-build && \
   docker image prune -f && \
   docker builder prune -f"

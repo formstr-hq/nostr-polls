@@ -37,6 +37,13 @@ image: ${POLLERAMA_IMAGE:-pollerama-web:local}
 
 so `--no-build` always runs the image that was shipped.
 
+If the image upload is too slow (small VPS / slow uplink), a temporary
+host-mount deploy can mount `./build` and `./server` into the existing runtime
+image and install only the server deps. That requires a local
+`docker-compose.override.yml`. `scripts/deploy-web.sh` removes that override
+before a full-image deploy so the shipped image can never be shadowed by stale
+host files.
+
 ## If you must build on the server
 
 The Docker build still works, but make sure the host has enough RAM/disk. The
