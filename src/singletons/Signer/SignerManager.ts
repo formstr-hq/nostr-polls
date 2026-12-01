@@ -14,6 +14,7 @@
  */
 import {
   createSigner,
+  decryptNcryptsec,
   encryptSecretKey,
   type ActiveSigner,
   type Signer,
@@ -77,6 +78,20 @@ export type StoredAccount = {
   npub: string;
   loginMethod: LoginMethod;
   userData?: CachedUserData;
+};
+
+/**
+ * Key material the user can back up from the settings screen.
+ *
+ * `ncryptsec` is only present for accounts whose key is stored locally
+ * (NIP-49). `nsec` is only produced after the user proves they know the
+ * passphrase by decrypting that ncryptsec.
+ */
+export type ExportableKeys = {
+  pubkey: string;
+  npub: string;
+  ncryptsec: string | null;
+  nsec: string;
 };
 
 export type PassphraseRequest =
@@ -327,6 +342,49 @@ class SignerManager {
   async getSigner(): Promise<ActiveSigner> {
     const signer = await this.resolveActiveSigner();
     return this.assertSignerMatchesActiveAccount(signer);
+  }
+
+  /**
+   * Decrypt and return the active account's backup material.
+   *
+   * Only NIP-49 accounts (the ones created or imported with a passphrase)
+   * keep their key on this device, so only they can be exported. Extension,
+   * NIP-46 and NIP-55 accounts sign elsewhere and deliberately have no
+   * private key here.
+   *
+   * The passphrase is checked by actually decrypting the ncryptsec; a wrong
+   * one throws before any key material is returned.
+   */
+  async exportKeys(passphrase: string): Promise<ExportableKeys> {
+    await this.signerLock;
+
+    const account = this.signer.getActiveAccount();
+    if (!account) {
+      throw new Error(
+        "No local account is ready. Unlock or sign once to finish migrating this account, then try again.",
+      );
+    }
+    if (account.method !== "ncryptsec" || !account.ncryptsec) {
+      throw new Error(
+        "This account uses an external signer, so its private key is not stored in Pollerama.",
+      );
+    }
+
+    let secretKey: Uint8Array;
+    try {
+      secretKey = decryptNcryptsec(account.ncryptsec, passphrase);
+    } catch {
+      // Don't leak internals (NIP-49 error shapes vary by implementation) —
+      // from the user's point of view there is exactly one likely cause here.
+      throw new Error("Incorrect passphrase. Try again.");
+    }
+
+    return {
+      pubkey: account.pubkey,
+      npub: account.npub,
+      ncryptsec: account.ncryptsec,
+      nsec: nip19.nsecEncode(secretKey),
+    };
   }
 
   /**

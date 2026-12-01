@@ -13,6 +13,7 @@ import {
 import ArrowBackIcon from "@mui/icons-material/ArrowBackRounded";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import TuneIcon from "@mui/icons-material/Tune";
+import VpnKeyIcon from "@mui/icons-material/VpnKey";
 import PaletteIcon from "@mui/icons-material/Palette";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
 import PermMediaIcon from "@mui/icons-material/PermMedia";
@@ -24,10 +25,12 @@ import { BlossomSettings } from "../Header/BlossomSettings";
 import { ModerationSettings } from "../Header/ModerationSettings";
 import { AppearanceSettings } from "../Header/AppearanceSettings";
 import { GeneralSettings } from "../Header/GeneralSettings";
+import { KeysSettings } from "../Header/KeysSettings";
 import { NetworkSettings } from "../Header/NetworkSettings";
 
 type SectionId =
   | "general"
+  | "keys"
   | "appearance"
   | "ai"
   | "media"
@@ -49,6 +52,13 @@ const SECTIONS: SectionDef[] = [
     description: "Client tag and publishing options",
     icon: <TuneIcon />,
     render: () => <GeneralSettings />,
+  },
+  {
+    id: "keys",
+    label: "Keys & backup",
+    description: "Export your nsec or ncryptsec",
+    icon: <VpnKeyIcon />,
+    render: () => <KeysSettings />,
   },
   {
     id: "appearance",

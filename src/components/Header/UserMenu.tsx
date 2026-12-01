@@ -287,16 +287,21 @@ export const UserMenu: React.FC<UserMenuProps> = ({ variant = "avatar", compact 
             {/* Active account actions */}
             <MenuItem onClick={handleProfileClick}>Profile</MenuItem>
             <MenuItem onClick={handleContactsClick}>Contacts</MenuItem>
-            {user?.privateKey && (
-              <MenuItem
-                onClick={() => {
+            <MenuItem
+              onClick={() => {
+                if (user?.privateKey) {
                   setShowKeysModal(true);
-                  setAnchorEl(null);
-                }}
-              >
-                View Keys
-              </MenuItem>
-            )}
+                } else {
+                  // Local ncryptsec accounts can export their key from the
+                  // Keys & backup settings section after re-entering their
+                  // passphrase.
+                  navigate("/settings?section=keys");
+                }
+                setAnchorEl(null);
+              }}
+            >
+              View Keys
+            </MenuItem>
             <MenuItem
               onClick={() => {
                 navigate("/settings");
