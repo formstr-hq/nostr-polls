@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Box, ButtonBase, Typography } from "@mui/material";
 import TagIcon from "@mui/icons-material/TagRounded";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import BookIcon from "@mui/icons-material/MenuBookRounded";
 import MusicNoteIcon from "@mui/icons-material/MusicNoteRounded";
 import MovieIcon from "@mui/icons-material/MovieRounded";
@@ -14,6 +15,7 @@ import { EXPLORE_SECTION } from "./navConfig";
 import { sectionColorFrom } from "./useSectionColor";
 
 const TILES = [
+  { feed: "digest", label: "Digest", hint: "Your last 24 hours", Icon: AutoAwesomeIcon },
   { feed: "topics", label: "Topics", hint: "#hashtags & interests", Icon: TagIcon },
   { feed: "articles", label: "Articles", hint: "Long reads", Icon: BookIcon },
   { feed: "music", label: "Music", hint: "Playlists & tracks", Icon: MusicNoteIcon },

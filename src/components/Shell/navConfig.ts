@@ -3,6 +3,7 @@
 
 /** Feeds that live behind the Explore hub on mobile. */
 export const EXPLORE_FEEDS = [
+  "digest",
   "topics",
   "articles",
   "music",
@@ -15,6 +16,7 @@ export const EXPLORE_FEEDS = [
 const FEED_TITLES: Record<string, string> = {
   home: "Home",
   polls: "Polls",
+  digest: "Digest",
   notes: "Notes",
   topics: "Topics",
   articles: "Articles",
@@ -106,6 +108,7 @@ export function isPollLocation(pathname: string, search = ""): boolean {
 const FEED_SECTION: Record<string, number> = {
   home: 0,
   polls: 1,
+  digest: 0,
   notes: 3,
   explore: 4,
   topics: 5,
@@ -158,6 +161,7 @@ export const DOCK_SECTION: Record<string, number> = {
 
 /** Palette index for each Explore tile. */
 export const EXPLORE_SECTION: Record<string, number> = {
+  digest: 0,
   topics: 5,
   articles: 2,
   music: 4,

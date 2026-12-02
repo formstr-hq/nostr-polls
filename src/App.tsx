@@ -57,6 +57,7 @@ import { getFontPreset } from "./styles/themes";
 import EventList from "./components/Feed/FeedsLayout";
 import NotesFeed from "./components/Feed/NotesFeed/components";
 import HomeFeed from "./components/Feed/HomeFeed";
+import DigestFeed from "./components/Feed/DigestFeed";
 import ProfilesFeed from "./components/Feed/ProfileFeed";
 import { PollFeed } from "./components/Feed/PollFeed";
 import MoviesFeed from "./components/Feed/MoviesFeed";
@@ -230,6 +231,7 @@ function AppContent() {
 
           <Route path="/feeds" element={<FeedsLayout />}>
             <Route path="home" element={<HomeFeed />} />
+            <Route path="digest" element={<DigestFeed />} />
             <Route path="notes" element={<NotesFeed />} />
             <Route path="profiles" element={<ProfilesFeed />} />
             <Route path="topics" element={<TopicsFeed />}>

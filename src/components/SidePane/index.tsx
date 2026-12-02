@@ -12,6 +12,7 @@ import AllInclusiveIcon from "@mui/icons-material/AllInclusive";
 import HowToVoteIcon from "@mui/icons-material/HowToVote";
 import TagIcon from "@mui/icons-material/Tag";
 import ArticleIcon from "@mui/icons-material/Article";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import BookIcon from "@mui/icons-material/MenuBook";
 import MovieIcon from "@mui/icons-material/Movie";
 import MusicNoteIcon from "@mui/icons-material/MusicNote";
@@ -35,6 +36,7 @@ const feedOptions: { value: string; label: string; Icon: SvgIconComponent }[] = 
   { value: "polls",        label: "Polls",        Icon: HowToVoteIcon },
   { value: "topics",       label: "Topics",       Icon: TagIcon },
   { value: "notes",        label: "Notes",        Icon: ArticleIcon },
+  { value: "digest",       label: "Digest",       Icon: AutoAwesomeIcon },
   { value: "articles",     label: "Articles",     Icon: BookIcon },
   { value: "music",        label: "Music",        Icon: MusicNoteIcon },
   { value: "movies",       label: "Movies",       Icon: MovieIcon },
