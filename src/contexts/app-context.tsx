@@ -60,9 +60,12 @@ const newInterest = (): Interest => ({ ids: new Set(), handle: null, timer: null
 const BOOKMARK_COUNT_TTL_MS = 5 * 60 * 1000;
 
 export function AppContextProvider({ children }: { children: ReactNode }) {
-  const [aiSettings, setAISettings] = useState(
-    JSON.parse(localStorage.getItem("ai-settings") || "{}"),
-  );
+  const [aiSettings, setAISettings] = useState<{ model: string }>(() => {
+    // AI is Routstr-only now. Prefer the Routstr model key; ignore a legacy
+    // model from the old ai-settings blob.
+    const routstrModel = localStorage.getItem("pollerama:ai-model:routstr");
+    return { model: routstrModel || "" };
+  });
 
   // Separate version counters so profile updates don't invalidate reaction maps and vice-versa
   const [profilesVersion, setProfilesVersion] = useState(0);

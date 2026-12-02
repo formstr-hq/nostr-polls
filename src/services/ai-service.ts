@@ -1,168 +1,78 @@
 /**
- * AIService - Direct Ollama API client
+ * AIService - Routstr client for translation, summaries and post enhancement.
  *
- * Calls Ollama HTTP API directly (no NRPC / relay overhead).
- * On native (Android/iOS): uses CapacitorHttp which makes requests at the
- *   native layer — bypasses WebView CORS and mixed-content restrictions entirely.
- * On web: requests to localhost:11434 will be blocked by CORS — users
- *   should install the native app from Zapstore.
- *
- * Config stored in localStorage under "ollama-ai-config":
- *   { url: "http://localhost:11434", model: "llama3" }
+ * Routstr is an OpenAI-compatible inference network paid with Cashu. The node
+ * and wallet are configured in AISettings / RoutstrSettings; this service only
+ * turns the app's prompt-oriented helpers into chat completions.
  */
-import { CapacitorHttp } from "@capacitor/core";
-import { isNative } from "../utils/platform";
 
-export interface OllamaResponse<T> {
+import { chat as routstrChat, getModels as getRoutstrModels } from "./routstr";
+
+export interface AIResponse<T> {
   success: boolean;
   data?: T;
   error?: string;
 }
 
-interface AIServiceConfig {
-  url: string;
-  timeout?: number;
-}
-
-const CONFIG_KEY = "ollama-ai-config";
-const DEFAULT_URL = "http://localhost:11434";
-
 class AIService {
-  private loadConfig(): AIServiceConfig {
-    try {
-      const stored = localStorage.getItem(CONFIG_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.url) {
-          return { url: parsed.url, timeout: parsed.timeout };
-        }
-      }
-    } catch (e) {
-      console.warn("[AIService] loadConfig: failed to parse config:", e);
-    }
-    return { url: DEFAULT_URL };
-  }
-
-  private getBaseUrl(): string {
-    return this.loadConfig().url.replace(/\/$/, "");
-  }
-
-  private async fetchWithTimeout(
-    url: string,
-    options: RequestInit,
-    timeoutMs = 60000
-  ): Promise<Response> {
-    if (isNative) {
-      // CapacitorHttp bypasses WebView CORS and mixed-content restrictions
-      const method = (options.method || "GET").toUpperCase();
-      const headers = (options.headers as Record<string, string>) || {};
-      const body = options.body as string | undefined;
-      const res = await CapacitorHttp.request({
-        url,
-        method,
-        headers,
-        data: body ? JSON.parse(body) : undefined,
-        connectTimeout: timeoutMs,
-        readTimeout: timeoutMs,
-      });
-      // Wrap in a Response-like object
-      const resBody = typeof res.data === "string" ? res.data : JSON.stringify(res.data);
-      return new Response(resBody, {
-        status: res.status,
-        headers: res.headers as any,
-      });
-    }
-    const controller = new AbortController();
-    const id = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      return await fetch(url, { ...options, signal: controller.signal });
-    } finally {
-      clearTimeout(id);
-    }
-  }
-
   /**
-   * Get list of available Ollama models.
-   * GET /api/tags
+   * Get the model catalog from the configured Routstr node.
    */
-  async getModels(): Promise<OllamaResponse<{ models: { name: string }[] }>> {
-    const url = `${this.getBaseUrl()}/api/tags`;
+  async getModels(): Promise<AIResponse<{ models: { name: string }[] }>> {
     try {
-      const res = await this.fetchWithTimeout(url, { method: "GET" }, 15000);
-      if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        console.warn("[AIService] getModels: non-OK response body:", body);
-        return { success: false, error: `Ollama returned ${res.status}: ${body}` };
-      }
-      const json = await res.json();
-      const models: { name: string }[] = (json.models || []).map((m: any) => ({
-        name: m.name,
-      }));
-      return { success: true, data: { models } };
+      const models = await getRoutstrModels();
+      return {
+        success: true,
+        data: {
+          models: models
+            .filter((model) => model.enabled !== false)
+            .map((model) => ({ name: model.id })),
+        },
+      };
     } catch (error: any) {
-      console.error("[AIService] getModels: error:", error.name, error.message, error);
-      if (error.name === "AbortError") {
-        return { success: false, error: "Request timed out (15s). Is Ollama running and reachable?" };
-      }
       return {
         success: false,
-        error: error.message || "Failed to connect to Ollama",
+        error: error?.message || "Failed to connect to the Routstr node",
       };
     }
   }
 
   /**
    * Generate text from a prompt.
-   * POST /api/generate
    */
   async generate(params: {
     model: string;
     prompt: string;
     stream?: boolean;
-  }): Promise<OllamaResponse<{ response: string }>> {
+  }): Promise<AIResponse<{ response: string }>> {
     try {
       if (!params.model || !params.prompt) {
         return { success: false, error: "model and prompt are required" };
       }
-
-      const res = await this.fetchWithTimeout(
-        `${this.getBaseUrl()}/api/generate`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: params.model,
-            prompt: params.prompt,
-            stream: false,
-          }),
-        },
-        60000
-      );
-
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        return { success: false, error: `Ollama error ${res.status}: ${text}` };
-      }
-
-      const json = await res.json();
-      return { success: true, data: { response: json.response || "" } };
+      const response = await routstrChat({
+        model: params.model,
+        messages: [{ role: "user", content: params.prompt }],
+        maxTokens: 1024,
+        temperature: 0.2,
+      });
+      return { success: true, data: { response } };
     } catch (error: any) {
-      if (error.name === "AbortError") {
-        return { success: false, error: "AI service timeout. The request took too long." };
-      }
-      return { success: false, error: error.message || "Failed to generate response" };
+      return {
+        success: false,
+        error: error?.message || "Failed to generate response",
+      };
     }
   }
 
   /**
-   * Translate text via Ollama.
+   * Translate text via Routstr.
    */
   async translateText(params: {
     model: string;
     text: string;
     targetLang: string;
   }): Promise<
-    OllamaResponse<{
+    AIResponse<{
       detectedLang: string;
       needsTranslation: boolean;
       translation: string;
@@ -191,7 +101,9 @@ JSON:`;
           success: true,
           data: {
             detectedLang: parsed.detectedLang || "en",
-            needsTranslation: parsed.needsTranslation === true || parsed.needsTranslation === "true",
+            needsTranslation:
+              parsed.needsTranslation === true ||
+              parsed.needsTranslation === "true",
             translation: parsed.translation || params.text,
           },
         };
@@ -217,7 +129,7 @@ JSON:`;
   async batchDetectLanguages(params: {
     model: string;
     texts: string[];
-  }): Promise<OllamaResponse<string[]>> {
+  }): Promise<AIResponse<string[]>> {
     if (!params.texts || params.texts.length === 0) {
       return { success: true, data: [] };
     }
@@ -254,7 +166,7 @@ JSON array:`;
     model: string;
     text: string;
   }): Promise<
-    OllamaResponse<{
+    AIResponse<{
       typos: Array<{ original: string; correction: string; position: number }>;
       hashtags: string[];
       correctedText: string;
@@ -331,7 +243,7 @@ JSON:`;
   async summarizePost(params: {
     model: string;
     text: string;
-  }): Promise<OllamaResponse<{ summary: string }>> {
+  }): Promise<AIResponse<{ summary: string }>> {
     if (!params.model || !params.text) {
       return { success: false, error: "model and text are required" };
     }
@@ -349,18 +261,6 @@ Summary:`;
     }
 
     return { success: true, data: { summary: result.data.response.trim() } };
-  }
-
-  /**
-   * Update Ollama URL configuration.
-   */
-  updateConfig(config: Partial<AIServiceConfig>): void {
-    try {
-      const current = this.loadConfig();
-      localStorage.setItem(CONFIG_KEY, JSON.stringify({ ...current, ...config }));
-    } catch (error) {
-      console.error("Failed to update AI config:", error);
-    }
   }
 }
 

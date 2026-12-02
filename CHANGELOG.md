@@ -1,3 +1,11 @@
+# 2.5.1
+
+- AI translation and summaries now run on Routstr instead of a local Ollama instance, so they work on desktop and mobile without extra setup.
+- Added a Cashu wallet: fund it with Lightning, deposit a small balance to a Routstr node, and withdraw your wallet or node balance back to Lightning. Balances show exact msat fractions.
+- Discover multiple Routstr nodes over Nostr, find free chat models, and see per-paragraph cost estimates before translating.
+- Notes now have a manual Translate action in the three-dot menu, including Latin-script notes. Private messages are excluded.
+- The AI settings screen is split into collapsible Node, Model & cost, Wallet, and Node balance cards.
+
 # 2.5.0
 
 - Chess is here: play the computer (Easy/Medium/Hard) or a friend over Nostr, with full legal rules, move history, PGN, and replayable games.

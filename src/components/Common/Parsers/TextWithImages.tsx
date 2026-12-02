@@ -31,6 +31,8 @@ import { TransformWrapper, TransformComponent } from "react-zoom-pan-pinch";
 interface TextWithImagesProps {
   content: string;
   tags?: string[][];
+  /** Private/DM content: never send it to a cloud AI provider. */
+  privateContent?: boolean;
 }
 
 const urlRegex = /((http|https):\/\/[^\s]+)/g;
@@ -697,6 +699,7 @@ export const RichText: React.FC<{ text: string; tags?: string[][] }> = ({
 export const TextWithImages: React.FC<TextWithImagesProps> = ({
   content,
   tags,
+  privateContent,
 }) => {
   const theme = useTheme();
   const emojiMap = useMemo(() => emojiMapFromTags(tags), [tags]);
@@ -719,9 +722,15 @@ export const TextWithImages: React.FC<TextWithImagesProps> = ({
       setShouldShowTranslate(false);
       return;
     }
+    // AI is now cloud-only (Routstr), so never offer translation for
+    // DMs/private notes.
+    if (privateContent) {
+      setShouldShowTranslate(false);
+      return;
+    }
     const lang = detectLanguage(content);
     setShouldShowTranslate(lang !== null && lang !== browserLang);
-  }, [content, aiSettings.model, browserLang, detectLanguage]);
+  }, [content, aiSettings.model, browserLang, detectLanguage, privateContent]);
 
   const handleTranslate = async () => {
     setIsTranslating(true);

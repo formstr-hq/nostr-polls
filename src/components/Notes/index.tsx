@@ -38,6 +38,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import { useResizeObserver } from "../../hooks/useResizeObserver";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import SummarizeIcon from "@mui/icons-material/Summarize";
+import TranslateIcon from "@mui/icons-material/Translate";
 import CellTowerIcon from "@mui/icons-material/CellTower";
 import { publishDeletion } from "../../utils/deletion";
 import { usePublishDiagnostic } from "../../hooks/usePublishDiagnostic";
@@ -51,6 +52,10 @@ import { useModeration } from "../../contexts/moderation-context";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import { NOTIFICATION_MESSAGES } from "../../constants/notifications";
 import { aiService } from "../../services/ai-service";
+import {
+  getCachedTranslation,
+  setCachedTranslation,
+} from "../../utils/translation-cache";
 import { useReports } from "../../hooks/useReports";
 import { ReportDialog } from "../Report/ReportDialog";
 import { ReportReason } from "../../contexts/reports-context";
@@ -208,6 +213,12 @@ export const Notes: React.FC<NotesProps> = ({
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
 
+  // Translation state (manual action from the note menu)
+  const [translation, setTranslation] = useState<string | null>(null);
+  const [translatedFrom, setTranslatedFrom] = useState<string | null>(null);
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [showTranslation, setShowTranslation] = useState(false);
+
   const latestEdit = editsMap?.get(event.id);
   const displayContent = latestEdit ? latestEdit.content : event.content;
   const isEdited = !!latestEdit;
@@ -307,6 +318,70 @@ export const Notes: React.FC<NotesProps> = ({
       showNotification("Failed to summarize post", "error");
     } finally {
       setIsSummarizing(false);
+    }
+  };
+
+  const handleTranslate = async () => {
+    if (!aiSettings.model) {
+      showNotification("Please configure AI settings first", "warning");
+      return;
+    }
+
+    // If a translation is already loaded, just toggle it.
+    if (translation) {
+      setShowTranslation(!showTranslation);
+      handleCloseMenu();
+      return;
+    }
+
+    if (!displayContent.trim()) {
+      showNotification("Nothing to translate", "warning");
+      handleCloseMenu();
+      return;
+    }
+
+    const targetLang = (navigator.language || "en").slice(0, 2).toLowerCase();
+    const cached = getCachedTranslation(displayContent, targetLang);
+    if (cached) {
+      setTranslation(cached);
+      setTranslatedFrom(null);
+      setShowTranslation(true);
+      handleCloseMenu();
+      return;
+    }
+
+    setIsTranslating(true);
+    handleCloseMenu();
+
+    try {
+      const result = await aiService.translateText({
+        model: aiSettings.model,
+        text: displayContent,
+        targetLang,
+      });
+
+      if (result.success && result.data) {
+        if (!result.data.needsTranslation) {
+          showNotification("This note is already in your language", "info");
+          return;
+        }
+        const translated = result.data.translation?.trim();
+        if (!translated) {
+          showNotification("Translation came back empty", "error");
+          return;
+        }
+        setTranslation(translated);
+        setTranslatedFrom(result.data.detectedLang || null);
+        setShowTranslation(true);
+        setCachedTranslation(displayContent, targetLang, translated);
+      } else {
+        showNotification(result.error || "Failed to translate", "error");
+      }
+    } catch (error) {
+      console.error("Translation error:", error);
+      showNotification("Failed to translate note", "error");
+    } finally {
+      setIsTranslating(false);
     }
   };
 
@@ -558,6 +633,16 @@ export const Notes: React.FC<NotesProps> = ({
                   : "Summarize"}
               </MenuItem>
             )}
+            {aiSettings.model && (
+              <MenuItem onClick={handleTranslate} disabled={isTranslating}>
+                <TranslateIcon fontSize="small" sx={{ mr: 1 }} />
+                {isTranslating
+                  ? "Translating..."
+                  : translation
+                  ? (showTranslation ? "Hide Translation" : "Show Translation")
+                  : "Translate"}
+              </MenuItem>
+            )}
             <MenuItem
               onClick={handleBroadcast}
               disabled={isBroadcasting}
@@ -688,6 +773,47 @@ export const Notes: React.FC<NotesProps> = ({
                 </Typography>
               </Box>
               <Typography variant="body2">{summary}</Typography>
+            </Box>
+          </Collapse>
+
+          {/* AI Translation */}
+          {isTranslating && (
+            <Box display="flex" alignItems="center" gap={1} sx={{ ml: 2, mt: 1, mb: 1 }}>
+              <CircularProgress size={16} />
+              <Typography variant="caption" color="text.secondary">
+                Translating...
+              </Typography>
+            </Box>
+          )}
+
+          <Collapse in={showTranslation && !isTranslating}>
+            <Box
+              sx={{
+                ml: 2,
+                mr: 2,
+                mt: 1,
+                mb: 1,
+                p: 2,
+                bgcolor: "action.hover",
+                borderRadius: 1,
+                borderLeft: 3,
+                borderColor: "secondary.main",
+              }}
+            >
+              <Box display="flex" alignItems="center" gap={1} mb={1}>
+                <TranslateIcon fontSize="small" color="secondary" />
+                <Typography variant="subtitle2" fontWeight="bold">
+                  Translation
+                </Typography>
+                {translatedFrom && (
+                  <Typography variant="caption" color="text.secondary">
+                    from {translatedFrom}
+                  </Typography>
+                )}
+              </Box>
+              <Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>
+                {translation}
+              </Typography>
             </Box>
           </Collapse>
 

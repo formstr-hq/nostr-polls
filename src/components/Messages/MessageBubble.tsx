@@ -290,7 +290,11 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
               },
             }}
           >
-            <TextWithImages content={msg.content} tags={msg.tags} />
+            <TextWithImages
+              content={msg.content}
+              tags={msg.tags}
+              privateContent
+            />
           </Box>
           <Typography
             variant="caption"
