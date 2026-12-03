@@ -113,7 +113,7 @@ const MessageInput: React.FC<MessageInputProps> = ({
                 whiteSpace: "nowrap",
               }}
             >
-              {replyTo.content}
+              {replyTo.mail?.subject ?? replyTo.content}
             </Typography>
           </Box>
           <IconButton size="small" onClick={onClearReply}>

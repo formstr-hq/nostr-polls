@@ -18,20 +18,31 @@ import {
   Rumor,
 } from "../nostr/nip17";
 import {
-  setLastSeen,
-  setMarkAllTs,
-  getLastSeen,
+  isMessageUnread,
+  markReadThrough,
+  markAllRead,
   loadReadState,
   clearReadState,
 } from "../nostr/dm-read-state";
+import {
+  decodeMailRumor,
+  KIND_MAIL,
+  type ParsedMail,
+} from "../nostr/mail";
 
 export interface DMMessage {
   id: string; // rumor id
   wrapId: string; // gift wrap event id (for dedup/cache key)
   pubkey: string; // sender pubkey
+  /** Inner rumor kind — 14 for a NIP-17 DM, 1301 for Mailstr mail. */
+  kind: number;
   content: string;
   created_at: number;
   tags: string[][];
+  /** Present when the rumor was successfully decoded as an email. */
+  mail?: ParsedMail;
+  /** Set when a mail rumor could not be parsed, so the UI can explain why. */
+  mailError?: string;
 }
 
 export interface DMReaction {
@@ -69,7 +80,7 @@ interface DMContextInterface {
     emoji: string,
     messageId: string
   ) => Promise<void>;
-  markAsRead: (conversationId: string) => void;
+  markAsRead: (conversationId: string, throughTimestamp: number) => void;
   markAllAsRead: () => void;
   unreadTotal: number;
   loading: boolean;
@@ -117,7 +128,6 @@ export function DMProvider({ children }: { children: ReactNode }) {
   const [conversations, setConversations] = useState<Map<string, Conversation>>(
     new Map()
   );
-
   const [loading, setLoading] = useState(false);
   const seenRumorIds = useRef<Set<string>>(new Set());
   // Gift-wrap event ids already processed — dedup BEFORE decrypt so a re-observe
@@ -139,25 +149,23 @@ export function DMProvider({ children }: { children: ReactNode }) {
   // If the user rejects a decrypt request, stop asking for the rest of the session
   const decryptionRejected = useRef(false);
 
-  /** Recompute `unreadCount` for each conversation against the read-state
-   *  watermark. Called once after `loadReadState` resolves so a conversation
-   *  the user has already read on another device shows as read here too. */
+  /** Recompute every visible unread count against the single read-through
+   *  watermark. Called after hydration and whenever that watermark advances. */
   const applyReadStateToConversations = useCallback((myPubkey: string) => {
     setConversations((prev) => {
-      const next = new Map<string, Conversation>();
       let changed = false;
-      Array.from(prev.entries()).forEach(([id, conv]) => {
-        const lastSeen = getLastSeen(myPubkey, id);
+      const next = new Map(prev);
+      for (const [id, conv] of prev) {
         const unread = conv.messages.filter(
-          (m) => m.pubkey !== myPubkey && m.created_at > lastSeen
+          (m) =>
+            m.pubkey !== myPubkey &&
+            isMessageUnread(myPubkey, id, m.created_at)
         ).length;
         if (unread !== conv.unreadCount) {
           next.set(id, { ...conv, unreadCount: unread });
           changed = true;
-        } else {
-          next.set(id, conv);
         }
-      });
+      }
       return changed ? next : prev;
     });
   }, []);
@@ -218,7 +226,7 @@ export function DMProvider({ children }: { children: ReactNode }) {
   );
 
   const addMessage = useCallback(
-    (rumor: Rumor, wrapId: string, myPubkey: string) => {
+    async (rumor: Rumor, wrapId: string, myPubkey: string) => {
       // Dedup by rumor.id
       if (seenRumorIds.current.has(rumor.id)) return;
       seenRumorIds.current.add(rumor.id);
@@ -229,20 +237,52 @@ export function DMProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const pTags = rumor.tags
+      // Mail is a kind-1301 rumor whose content is RFC 2822. Decode it before
+      // it enters state so the bubble, reply preview and conversation list can
+      // all render the subject/body without parsing on every render. A chunked
+      // message waits here until every part has arrived.
+      let source = rumor;
+      let mail: ParsedMail | undefined;
+      let mailError: string | undefined;
+      if (rumor.kind === KIND_MAIL) {
+        const decoded = await decodeMailRumor(rumor);
+        if (decoded.status === "pending") return;
+        if (decoded.status === "ready") {
+          source = decoded.rumor;
+          mail = decoded.mail;
+        } else {
+          mailError = decoded.reason;
+        }
+      }
+
+      // Decoding is asynchronous (mail parsing may have awaited chunk parts).
+      // If the account changed in the meantime, this message belongs to the
+      // previous session and must not leak into the new one.
+      if (lastUserKey.current !== myPubkey) return;
+
+      const pTags = source.tags
         .filter((t) => t[0] === "p")
         .map((t) => t[1]);
-      const conversationId = getConversationId(rumor.pubkey, pTags);
+      const conversationId = getConversationId(source.pubkey, pTags);
       const participants = conversationId.split("+");
 
       const msg: DMMessage = {
-        id: rumor.id,
+        id: source.id,
         wrapId,
-        pubkey: rumor.pubkey,
-        content: rumor.content,
-        created_at: rumor.created_at,
-        tags: rumor.tags,
+        pubkey: source.pubkey,
+        kind: source.kind,
+        content: source.content,
+        created_at: source.created_at,
+        tags: source.tags,
+        ...(mail ? { mail } : {}),
+        ...(mailError ? { mailError } : {}),
       };
+
+      // Messages from me are never unread. For inbound messages, one global
+      // read-through timestamp decides; there is no per-conversation state.
+      const isUnread =
+        source.pubkey !== myPubkey &&
+        isMessageUnread(myPubkey, conversationId, source.created_at);
 
       // Reactions that out-raced this conversation's creation (a kind-7 rumor
       // replayed before its parent message) — drain them now.
@@ -255,34 +295,25 @@ export function DMProvider({ children }: { children: ReactNode }) {
       setConversations((prev) => {
         const next = new Map(prev);
         const existing = next.get(conversationId);
-        // Read threshold = the later of this conversation's own lastSeen and
-        // the account-wide "mark all read" watermark (handled inside the
-        // module), so a global mark-all covers messages/conversations that
-        // hadn't loaded when it was clicked.
-        const lastSeen = getLastSeen(myPubkey, conversationId);
 
         if (existing) {
-          if (existing.messages.some((m) => m.id === rumor.id)) return prev;
+          if (existing.messages.some((m) => m.id === source.id)) return prev;
 
           const updatedMessages = [...existing.messages, msg].sort(
             (a, b) => a.created_at - b.created_at
           );
-          const isUnread =
-            rumor.pubkey !== myPubkey && rumor.created_at > lastSeen;
           next.set(conversationId, {
             ...existing,
             messages: updatedMessages,
-            lastMessageAt: Math.max(existing.lastMessageAt, rumor.created_at),
+            lastMessageAt: Math.max(existing.lastMessageAt, source.created_at),
             unreadCount: existing.unreadCount + (isUnread ? 1 : 0),
           });
         } else {
-          const isUnread =
-            rumor.pubkey !== myPubkey && rumor.created_at > lastSeen;
           next.set(conversationId, {
             id: conversationId,
             participants,
             messages: [msg],
-            lastMessageAt: rumor.created_at,
+            lastMessageAt: source.created_at,
             unreadCount: isUnread ? 1 : 0,
             reactions: initialReactions ?? new Map<string, DMReaction[]>(),
           });
@@ -305,7 +336,7 @@ export function DMProvider({ children }: { children: ReactNode }) {
       subRef.current = null;
       // Shed legacy localStorage DM caches + the in-memory reaction buffer
       clearLegacyDmCaches();
-      // Drop this tab's in-memory read-state + any pending 30078 publish.
+      // Drop this tab's in-memory read-state + any pending settings publish.
       if (lastUserKey.current) clearReadState(lastUserKey.current);
       return;
     }
@@ -315,20 +346,6 @@ export function DMProvider({ children }: { children: ReactNode }) {
 
     const myPubkey = user.pubkey;
     const privateKey = user.privateKey;
-
-    // Hydrate read-state (lastSeen watermarks) from the signed kind-30078
-    // event + one-time migration off legacy localStorage keys. Non-blocking:
-    // the first few messages may flash unread until this settles — harmless,
-    // and markAsRead from that instant still works (memory is authoritative).
-    loadReadState(myPubkey)
-      .then(() => {
-        // Re-derive unread counts against the freshly-loaded watermark so a
-        // conversation that was read on another device reads as read now.
-        applyReadStateToConversations(myPubkey);
-      })
-      .catch(() => {
-        // Worker still hydrating — next markAsRead republishes and wins.
-      });
 
     // Reset accumulated state only on a genuine account switch — NOT on a
     // refresh-driven re-observe for the same user (that would drop conversations
@@ -340,6 +357,8 @@ export function DMProvider({ children }: { children: ReactNode }) {
       seenWrapIds.current.clear();
       decryptionRejected.current = false;
     }
+
+    let cancelled = false;
 
     const startSubscription = async () => {
       setLoading(true);
@@ -383,12 +402,39 @@ export function DMProvider({ children }: { children: ReactNode }) {
       subRef.current = handle;
     };
 
-    startSubscription();
+    // Hydrate the local view before opening the message stream: one cache-only
+    // pollerama-settings read, so no message is classified against a half-loaded
+    // watermark. The relay refresh runs afterwards in the background and
+    // repaints unread counts if it finds a newer watermark.
+    (async () => {
+      setLoading(true);
+      try {
+        await loadReadState(myPubkey, { network: false });
+      } catch {
+        // Worker still hydrating / signer locked — continue with the legacy or
+        // empty in-memory view; the next mutation republishes and wins forward.
+      }
+      if (cancelled) return;
+      applyReadStateToConversations(myPubkey);
+      if (cancelled) return;
+      await startSubscription();
+      if (cancelled) return;
+
+      loadReadState(myPubkey, { network: true })
+        .then(() => {
+          if (!cancelled) applyReadStateToConversations(myPubkey);
+        })
+        .catch(() => {
+          // Offline / signer unavailable: the cached view remains authoritative
+          // for this session and the next mutation republishes.
+        });
+    })();
 
     // Only drop the subscription here — accumulated state (conversations, seen
     // ids) is reset at the top of the effect on an account switch, and on logout
     // by the `!user` branch. This lets a refresh-driven re-observe keep state.
     return () => {
+      cancelled = true;
       subRef.current?.unobserve();
       subRef.current = null;
     };
@@ -410,7 +456,7 @@ export function DMProvider({ children }: { children: ReactNode }) {
       );
 
       // Optimistically add to state immediately
-      addMessage(rumor, `local_${rumor.id}`, user.pubkey);
+      await addMessage(rumor, `local_${rumor.id}`, user.pubkey);
 
       return { rumorId: rumor.id, wraps, result };
     },
@@ -429,43 +475,39 @@ export function DMProvider({ children }: { children: ReactNode }) {
       );
 
       // Optimistically add reaction
-      addMessage(rumor, `local_reaction_${rumor.id}`, user.pubkey);
+      await addMessage(rumor, `local_reaction_${rumor.id}`, user.pubkey);
     },
     [user, addMessage]
   );
 
   const markAsRead = useCallback(
-    (conversationId: string) => {
+    (_conversationId: string, throughTimestamp: number) => {
       if (!user) return;
-      setLastSeen(user.pubkey, conversationId, Math.floor(Date.now() / 1000));
-
-      setConversations((prev) => {
-        const next = new Map(prev);
-        const conv = next.get(conversationId);
-        if (conv && conv.unreadCount > 0) {
-          next.set(conversationId, { ...conv, unreadCount: 0 });
-        }
-        return next;
-      });
+      // A single global read-through point. Advancing it can also mark older
+      // messages in other conversations read — that is the trade-off for not
+      // persisting a conversation map — so re-derive every visible count.
+      markReadThrough(user.pubkey, throughTimestamp);
+      applyReadStateToConversations(user.pubkey);
     },
-    [user]
+    [user, applyReadStateToConversations]
   );
 
   const markAllAsRead = useCallback(() => {
     if (!user) return;
-    const now = Math.floor(Date.now() / 1000);
-    // Persist a single account-wide watermark — this is what makes mark-all stick
-    // across reloads even for conversations that decrypt/arrive later.
-    setMarkAllTs(user.pubkey, now);
+    // One timestamp. No message history and no per-conversation state.
+    markAllRead(user.pubkey, Math.floor(Date.now() / 1000));
 
+    // Only the visible counters need adjusting now; do not walk message arrays.
     setConversations((prev) => {
+      let changed = false;
       const next = new Map(prev);
-      Array.from(next.entries()).forEach(([id, conv]) => {
+      for (const [id, conv] of next) {
         if (conv.unreadCount > 0) {
           next.set(id, { ...conv, unreadCount: 0 });
+          changed = true;
         }
-      });
-      return next;
+      }
+      return changed ? next : prev;
     });
   }, [user]);
 

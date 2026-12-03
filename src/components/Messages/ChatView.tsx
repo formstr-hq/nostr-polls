@@ -1,5 +1,5 @@
 import { copyToClipboard } from "../../utils/common";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
   Typography,
@@ -7,6 +7,7 @@ import {
   Modal,
 } from "@mui/material";
 import { useHeaderTitle } from "../../contexts/HeaderTitleContext";
+import { useHeaderAction } from "../../contexts/HeaderActionContext";
 import { useNavigate, useParams } from "react-router-dom";
 import { nip19, Event as NostrEvent } from "nostr-tools";
 import EmojiPicker, { EmojiStyle, Theme } from "emoji-picker-react";
@@ -44,15 +45,30 @@ const STATUS_MAP: Record<string, RelayStatus> = {
 const ChatView: React.FC = () => {
   const { npub } = useParams<{ npub: string }>();
   const navigate = useNavigate();
-  const { conversations, sendMessage, sendReaction, markAsRead } =
-    useDMContext();
+  const {
+    conversations,
+    sendMessage,
+    sendReaction,
+    markAsRead,
+    markAllAsRead,
+    unreadTotal,
+  } = useDMContext();
   const { profiles, fetchUserProfileThrottled } = useAppContext();
   const { user } = useUserContext();
   const [contextMenuMsg, setContextMenuMsg] = useState<DMMessage | null>(null);
   const [replyTo, setReplyTo] = useState<DMMessage | null>(null);
   const [pickerForMsgId, setPickerForMsgId] = useState<string | null>(null);
   const [sendStatuses, setSendStatuses] = useState<Map<string, MsgSendStatus>>(new Map());
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  // Whether the reader was at (or near) the end before the latest messages
+  // arrived. Scrolling up deliberately opts out of auto-follow.
+  const isNearBottomRef = useRef(true);
+  // Conversations are opened at their end, instantly, exactly once.
+  const positionedConversationRef = useRef<string | null>(null);
+  const lastMessageCountRef = useRef(0);
+  // Sending a message should bring the end into view even if the reader was
+  // scrolled up while composing.
+  const forceScrollOnNextMessageRef = useRef(false);
   const theme = useTheme();
 
   // Decode npub to pubkey
@@ -95,14 +111,47 @@ const ChatView: React.FC = () => {
   }, [recipientPubkey, user?.pubkey]);
 
   useEffect(() => {
-    if (conversationId && conversation && conversation.unreadCount > 0) {
-      markAsRead(conversationId);
-    }
+    if (!conversationId || !conversation || conversation.unreadCount === 0) return;
+    const newest = conversation.messages[conversation.messages.length - 1];
+    if (newest) markAsRead(conversationId, newest.created_at);
   }, [conversationId, conversation, markAsRead]);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [conversation?.messages?.length]);
+  const messages = conversation?.messages || [];
+
+  // Open a conversation pinned to its newest message, without animating the
+  // list past everything first. After that, only follow new messages when the
+  // reader was already at the bottom (or just sent one). Reading history must
+  // never be yanked away by an incoming message.
+  useLayoutEffect(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+
+    const conversationChanged = positionedConversationRef.current !== conversationId;
+    const messageCountChanged = messages.length !== lastMessageCountRef.current;
+
+    if (conversationChanged) {
+      el.scrollTop = el.scrollHeight;
+      positionedConversationRef.current = conversationId;
+      isNearBottomRef.current = true;
+      forceScrollOnNextMessageRef.current = false;
+    } else if (
+      messageCountChanged &&
+      (isNearBottomRef.current || forceScrollOnNextMessageRef.current)
+    ) {
+      el.scrollTop = el.scrollHeight;
+      forceScrollOnNextMessageRef.current = false;
+    }
+
+    lastMessageCountRef.current = messages.length;
+  }, [conversationId, messages.length]);
+
+  const handleMessagesScroll = useCallback(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    // A little slack absorbs the last bubble's margin and sub-pixel layout.
+    isNearBottomRef.current =
+      el.scrollHeight - el.scrollTop - el.clientHeight <= 64;
+  }, []);
 
   // The worker fans each gift wrap out to the relays it owns and reports the
   // per-relay outcome in the PublishResult. We render that directly — there is
@@ -159,9 +208,17 @@ const ChatView: React.FC = () => {
   // Called by MessageInput — throwing here causes MessageInput to restore the draft
   const handleSend = useCallback(async (content: string) => {
     if (!recipientPubkey) throw new Error("No recipient");
-    const tracking = await sendMessage(recipientPubkey, content, replyTo?.id);
-    setReplyTo(null);
-    trackRelays(tracking);
+    // The reader may be scrolled up while composing; sending should still
+    // reveal their own message. Set this before the optimistic state update.
+    forceScrollOnNextMessageRef.current = true;
+    try {
+      const tracking = await sendMessage(recipientPubkey, content, replyTo?.id);
+      setReplyTo(null);
+      trackRelays(tracking);
+    } catch (error) {
+      forceScrollOnNextMessageRef.current = false;
+      throw error;
+    }
   }, [recipientPubkey, sendMessage, replyTo, trackRelays]);
 
   const handleReaction = useCallback(
@@ -203,6 +260,22 @@ const ChatView: React.FC = () => {
   );
   useHeaderTitle(headerTitle);
 
+  // A single account-wide timestamp watermark: marking everything read never
+  // has to walk the message history, and conversations that load later are
+  // covered because their read threshold is max(own lastSeen, this watermark).
+  const markAllReadAction = useMemo(
+    () =>
+      unreadTotal > 0
+        ? {
+            label: "Mark all read",
+            onClick: markAllAsRead,
+            disabled: false,
+          }
+        : null,
+    [markAllAsRead, unreadTotal]
+  );
+  useHeaderAction(markAllReadAction);
+
   if (!recipientPubkey) {
     return (
       <Box maxWidth={800} mx="auto" px={2} py={4}>
@@ -217,8 +290,6 @@ const ChatView: React.FC = () => {
     recipientProfile?.name ||
     nip19.npubEncode(recipientPubkey).slice(0, 12) + "...";
 
-  const messages = conversation?.messages || [];
-
   return (
     <Box
       maxWidth={800}
@@ -230,6 +301,8 @@ const ChatView: React.FC = () => {
     >
       {/* Messages area */}
       <Box
+        ref={messagesContainerRef}
+        onScroll={handleMessagesScroll}
         flex={1}
         minHeight={0}
         overflow="auto"
@@ -296,7 +369,6 @@ const ChatView: React.FC = () => {
             />
           );
         })}
-        <div ref={messagesEndRef} />
       </Box>
 
       <MessageInput

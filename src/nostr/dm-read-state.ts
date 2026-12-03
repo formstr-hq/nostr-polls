@@ -1,245 +1,174 @@
 /**
- * DM read-state (lastSeen per conversation + mark-all watermark) backed by
- * a signed kind-30078 private replaceable event (NIP-44-encrypted to self).
+ * DM read state, now a field inside the shared `pollerama-settings` event
+ * (kind 30078, d = "pollerama-settings", NIP-44 encrypted to self).
  *
- * Why: a per-conversation watermark used to live in plaintext localStorage
- * under `dm_lastseen_*` and a global watermark under `dm_markall_<pubkey>`.
- * Both were unbounded (one key per conversation the user ever opened) and
- * were a chunk of what pushed the app over the ~5MB quota ceiling. The
- * signed replaceable event gives:
- *   - cross-device sync (open a conversation on another device -> it's read)
- *   - bounded storage (one event, size O(conversations open this session))
- *   - no localStorage growth
+ * The state is one account-wide read-through timestamp:
  *
- * A per-tab in-memory mirror (this module's `memory` Map) is the synchronous
- * source of truth for reads in this session, so the read path stays cheap
- * and doesn't block on worker hydration.
+ *   dmReadAllTs — every message at or before this unix-second timestamp is read
+ *
+ * Mark all read is O(1): advance the timestamp. There is no per-conversation
+ * map, so the persisted event never grows with conversations.
+ *
+ * Trade-off: this is a global watermark. Reading a conversation advances the
+ * same timestamp, so older messages in other conversations also become read.
+ * Per-conversation unread state would require conversation-keyed state, which
+ * this model deliberately avoids.
  */
-import { dataLayer } from "@formstr/local-relay";
-import { Event, EventTemplate } from "nostr-tools";
+import type { Event } from "nostr-tools";
 import { signerManager } from "../singletons/Signer/SignerManager";
+import {
+  clearAppSettings,
+  getAppSettings,
+  loadAppSettings,
+  queryAppSettingsEvents,
+  updateAppSettings,
+} from "./app-settings";
 
-export const DM_READ_STATE_KIND = 30078;
-const D_TAG = "dm-read-state";
+const STATE_VERSION = 2;
+const LEGACY_D_TAG = "dm-read-state";
 
-type ReadState = {
-  /** conversationId (sorted pubkeys joined with +) -> last-seen ms */
-  lastSeen: Record<string, number>;
-  /** account-wide "mark all read" watermark, ms. 0 = unset. */
-  markAllTs?: number;
-};
-
-const EMPTY: ReadState = { lastSeen: {} };
-
-// Pubkey -> latest in-process view. Read hot path is pure Map lookup.
-const memory = new Map<string, ReadState>();
-
-// Legacy plaintext keys this feature used to write; purged lazily post-migration.
+// Legacy plaintext keys an older build wrote; purged lazily on migration.
 const LEGACY_LAST_SEEN_PREFIX = "dm_lastseen_";
 const LEGACY_MARK_ALL_PREFIX = "dm_markall_";
 
-type PublishState = {
-  state: ReadState;
-  dirty: boolean;
-  timer: number | null;
-  inflight: Promise<void> | null;
+export type ReadState = {
+  v: number;
+  /** Global read-through watermark, unix seconds. */
+  readAllTs: number;
 };
-const publish = new Map<string, PublishState>();
-
-const DEBOUNCE_MS = 250;
-const MAX_CONVERSATIONS = 500;
 
 export function getReadState(pubkey: string): ReadState {
-  return memory.get(pubkey) ?? EMPTY;
+  return {
+    v: STATE_VERSION,
+    readAllTs: getAppSettings(pubkey).dmReadAllTs ?? 0,
+  };
+}
+
+export function getReadThrough(pubkey: string): number {
+  return getReadState(pubkey).readAllTs;
 }
 
 /** All timestamps are in Nostr "created_at" seconds (unix). */
-
-export function getLastSeen(
+export function isMessageUnread(
   pubkey: string,
-  conversationId: string
-): number {
-  const s = getReadState(pubkey);
-  const own = s.lastSeen[conversationId] ?? 0;
-  const all = s.markAllTs ?? 0;
-  return Math.max(own, all);
-}
-
-export function setLastSeen(
-  pubkey: string,
-  conversationId: string,
+  _conversationId: string,
   timestampSec: number
-): void {
-  const s = clone(getReadState(pubkey));
-  const ts = Math.max(0, Math.floor(timestampSec));
-  const prev = s.lastSeen[conversationId] ?? 0;
-  if (ts <= prev && s.markAllTs === undefined) {
-    // No change worth persisting
-    return;
-  }
-  s.lastSeen[conversationId] = ts;
-  if (Object.keys(s.lastSeen).length > MAX_CONVERSATIONS) {
-    // Drop the smallest entries; the largest is what a user actually cares
-    // about, and a full watermark usually covers the rest.
-    const entries = Object.entries(s.lastSeen).sort((a, b) => a[1] - b[1]);
-    const drop = entries.length - MAX_CONVERSATIONS;
-    for (let i = 0; i < drop; i++) delete s.lastSeen[entries[i][0]];
-  }
-  memory.set(pubkey, s);
-  schedulePublish(pubkey, s);
-}
-
-export function setMarkAllTs(pubkey: string, timestampSec: number): void {
-  const s = clone(getReadState(pubkey));
-  s.markAllTs = Math.max(0, Math.floor(timestampSec));
-  memory.set(pubkey, s);
-  schedulePublish(pubkey, s);
-}
-
-function clone(s: ReadState): ReadState {
-  return { lastSeen: { ...s.lastSeen }, markAllTs: s.markAllTs };
-}
-
-function schedulePublish(pubkey: string, state: ReadState): void {
-  let slot = publish.get(pubkey);
-  if (!slot) {
-    slot = { state, dirty: true, timer: null, inflight: null };
-    publish.set(pubkey, slot);
-  }
-  slot.state = state;
-  slot.dirty = true;
-  if (slot.timer !== null) window.clearTimeout(slot.timer);
-  slot.timer = window.setTimeout(() => {
-    slot.timer = null;
-    flushPublish(pubkey, slot).catch(() => {
-      // Retry once after a short backoff so a transient worker hiccup
-      // (hydration race) doesn't lose a user's "mark as read".
-      slot.timer = window.setTimeout(() => {
-        slot.timer = null;
-        slot.dirty = false;
-      }, 500);
-    });
-  }, DEBOUNCE_MS);
-}
-
-async function flushPublish(
-  pubkey: string,
-  slot: PublishState
-): Promise<void> {
-  if (slot.inflight) {
-    await slot.inflight.catch(() => undefined);
-    if (!slot.dirty) return;
-  }
-  const promise = (async () => {
-    const signer = await signerManager.getSigner();
-    const cipher = await signer.nip44Encrypt!(
-      pubkey,
-      JSON.stringify(slot.state)
-    );
-    const template: EventTemplate = {
-      kind: DM_READ_STATE_KIND,
-      created_at: Math.floor(Date.now() / 1000),
-      tags: [["d", D_TAG]],
-      content: cipher,
-    };
-    const signed = await signer.signEvent(template);
-    await dataLayer.publishEvent(signed);
-  })();
-  slot.inflight = promise;
-  try {
-    await promise;
-    slot.dirty = false;
-  } finally {
-    slot.inflight = null;
-  }
+): boolean {
+  return timestampSec > getReadThrough(pubkey);
 }
 
 /**
- * Hydrate in-memory state from the local worker's store (or remote fallback
- * the worker manages). Also performs a one-time migration off legacy
- * localStorage read-state keys on first call per pubkey in this tab.
+ * Move the single read-through watermark forward. Messages newer than
+ * `timestampSec` stay unread; everything older is read globally.
  */
-export async function loadReadState(pubkey: string): Promise<ReadState> {
-  const merged = { lastSeen: {} as Record<string, number>, markAllTs: 0 };
+export function markReadThrough(pubkey: string, timestampSec: number): void {
+  const ts = Math.max(0, Math.floor(timestampSec));
+  if (ts <= getReadThrough(pubkey)) return;
+  updateAppSettings(pubkey, { dmReadAllTs: ts });
+}
 
-  // 1. Legacy keys — read then drop so the quota ceiling stops leaking.
+/** Mark everything read through `timestampSec`. One timestamp, no history. */
+export function markAllRead(pubkey: string, timestampSec: number): void {
+  markReadThrough(pubkey, timestampSec);
+}
+
+/** Read + drop the old plaintext localStorage watermarks. */
+function drainLegacyLocalStorage(pubkey: string): number {
+  let readAllTs = 0;
   try {
     const markAllRaw = localStorage.getItem(LEGACY_MARK_ALL_PREFIX + pubkey);
     if (markAllRaw) {
-      merged.markAllTs = parseInt(markAllRaw, 10) || 0;
+      readAllTs = Math.max(readAllTs, parseInt(markAllRaw, 10) || 0);
       localStorage.removeItem(LEGACY_MARK_ALL_PREFIX + pubkey);
     }
     const toRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (!key || !key.startsWith(LEGACY_LAST_SEEN_PREFIX)) continue;
-      const conversationId = key.slice(LEGACY_LAST_SEEN_PREFIX.length);
       const ts = parseInt(localStorage.getItem(key) || "0", 10);
-      if (ts > (merged.lastSeen[conversationId] ?? 0)) {
-        merged.lastSeen[conversationId] = ts;
-      }
+      readAllTs = Math.max(readAllTs, ts || 0);
       toRemove.push(key);
     }
     toRemove.forEach((k) => localStorage.removeItem(k));
   } catch {
     // ignore storage hiccups
   }
+  return readAllTs;
+}
 
-  // 2. On-chain event — wins over legacy where they overlap.
+/** Read the old dedicated kind-30078 `dm-read-state` event, if it exists. */
+async function loadLegacyEventReadThrough(
+  pubkey: string,
+  network: boolean
+): Promise<number> {
+  const events = await queryAppSettingsEvents(pubkey, [LEGACY_D_TAG], {
+    localOnly: !network,
+    timeoutMs: network ? 2000 : 300,
+    settleMs: network ? 300 : 100,
+  });
+
+  let newest: Event | null = null;
+  for (const event of events) {
+    if (!newest || event.created_at > newest.created_at) newest = event;
+  }
+  if (!newest) return 0;
+
   try {
-    const event: Event | null = await dataLayer.fetchReplaceable(
-      DM_READ_STATE_KIND,
-      pubkey
-    );
-    if (event) {
-      const signer = await signerManager.getSigner();
-      const cipher = event.content;
-      if (cipher) {
-        const plain = await signer.nip44Decrypt!(pubkey, cipher);
-        const parsed = JSON.parse(plain) as ReadState;
-        if (parsed && typeof parsed === "object") {
-          for (const [cid, ts] of Object.entries(parsed.lastSeen ?? {})) {
-            if (typeof ts === "number" && ts > (merged.lastSeen[cid] ?? 0)) {
-              merged.lastSeen[cid] = ts;
-            }
-          }
-          if (typeof parsed.markAllTs === "number") {
-            merged.markAllTs = Math.max(merged.markAllTs, parsed.markAllTs);
-          }
-        }
+    const signer = await signerManager.getSigner();
+    const plain = await signer.nip44Decrypt!(pubkey, newest.content);
+    const parsed = JSON.parse(plain) as {
+      readAllTs?: number;
+      markAllTs?: number;
+      lastSeen?: Record<string, number>;
+    };
+    if (typeof parsed.readAllTs === "number") {
+      return Math.max(0, parsed.readAllTs);
+    }
+    // v1 shape: fold the latest point read anywhere into the global watermark.
+    let readAllTs = parsed.markAllTs ?? 0;
+    for (const ts of Object.values(parsed.lastSeen ?? {})) {
+      if (typeof ts === "number" && Number.isFinite(ts)) {
+        readAllTs = Math.max(readAllTs, ts);
       }
     }
+    return readAllTs;
   } catch {
-    // Worker still hydrating / signer locked — the legacy merge above is the
-    // best we can do; the next mutation republishes and wins forward.
+    return 0;
   }
+}
 
-  // 3. Prefer any in-memory state already set this session (e.g. a recent
-  //    local markAsRead that outran the fetch) by taking component-wise max.
-  const existing = memory.get(pubkey);
-  if (existing) {
-    for (const [cid, ts] of Object.entries(existing.lastSeen ?? {})) {
-      merged.lastSeen[cid] = Math.max(merged.lastSeen[cid] ?? 0, ts);
-    }
-    merged.markAllTs = Math.max(
-      merged.markAllTs,
-      existing.markAllTs ?? 0
-    );
+/**
+ * Hydrate the DM read watermark from the shared settings event. If settings
+ * don't carry one yet, migrate the old dedicated event / localStorage keys
+ * once, then write the value into `pollerama-settings`.
+ */
+export async function loadReadState(
+  pubkey: string,
+  options: { network?: boolean } = {}
+): Promise<ReadState> {
+  const { network = true } = options;
+  const settings = await loadAppSettings(pubkey, { network });
+  const stored = settings.dmReadAllTs;
+  const current = typeof stored === "number" ? stored : 0;
+
+  const localLegacy = drainLegacyLocalStorage(pubkey);
+  // Only probe the old dedicated event when the settings event has no value;
+  // once migrated, this stays a single settings read.
+  const legacy =
+    typeof stored === "number"
+      ? localLegacy
+      : Math.max(
+          localLegacy,
+          await loadLegacyEventReadThrough(pubkey, network)
+        );
+
+  if (legacy > current) {
+    updateAppSettings(pubkey, { dmReadAllTs: legacy });
+    return { v: STATE_VERSION, readAllTs: legacy };
   }
-
-  const final: ReadState = {
-    lastSeen: merged.lastSeen,
-    markAllTs: merged.markAllTs || undefined,
-  };
-  memory.set(pubkey, final);
-  return final;
+  return { v: STATE_VERSION, readAllTs: current };
 }
 
 export function clearReadState(pubkey: string): void {
-  memory.delete(pubkey);
-  const slot = publish.get(pubkey);
-  if (slot) {
-    if (slot.timer !== null) window.clearTimeout(slot.timer);
-    publish.delete(pubkey);
-  }
+  clearAppSettings(pubkey);
 }

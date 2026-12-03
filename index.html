@@ -15,6 +15,58 @@
 <body>
   <noscript>You need to enable JavaScript to run this app.</noscript>
   <div id="root"></div>
+  <script>
+    // A failure before React mounts used to leave a blank white page on devices
+    // where the console is not reachable. Surface the real error instead.
+    (function () {
+      var shown = false;
+      function bootError(detail) {
+        if (shown) return;
+        var root = document.getElementById("root");
+        if (!root || root.childElementCount > 0) return;
+        shown = true;
+        var text =
+          detail && (detail.stack || detail.message)
+            ? detail.stack || detail.message
+            : String(detail || "Unknown error");
+        root.innerHTML =
+          '<div style="max-width:34rem;margin:12vh auto;padding:1.25rem;font:15px/1.5 -apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif;color:#111;">' +
+          '<h1 style="font-size:1.15rem;margin:0 0 .5rem;">Pollerama couldn&rsquo;t start</h1>' +
+          '<p style="margin:0 0 .75rem;color:#555;">The page loaded, but something failed before the app could render. The details below are the fastest way to diagnose it.</p>' +
+          '<pre id="boot-error-detail" style="white-space:pre-wrap;word-break:break-word;background:#f4f4f1;border-radius:8px;padding:.75rem;margin:0 0 1rem;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;"></pre>' +
+          '<button onclick="location.reload()" style="font:inherit;padding:.55rem .9rem;border-radius:999px;border:0;background:#111;color:#fff;cursor:pointer;">Reload</button>' +
+          "</div>";
+        var pre = document.getElementById("boot-error-detail");
+        if (pre) pre.textContent = text;
+      }
+      window.addEventListener(
+        "error",
+        function (event) {
+          if (event.target && event.target !== window) {
+            // Only script load failures are fatal here; a missing image or font
+            // must not replace the whole page.
+            if (event.target.tagName === "SCRIPT") {
+              bootError("Failed to load " + (event.target.src || "a script"));
+            }
+            return;
+          }
+          bootError(event.error || event.message || "Unknown error");
+        },
+        true
+      );
+      window.addEventListener("unhandledrejection", function (event) {
+        var reason = event.reason;
+        bootError(
+          reason && (reason.stack || reason.message)
+            ? reason.stack || reason.message
+            : reason
+        );
+      });
+      // Bootstrapping the relay worker happens before React mounts, so a throw
+      // there would otherwise still leave a blank page.
+      window.__polleramaBootError = bootError;
+    })();
+  </script>
   <script type="module" src="/src/index.tsx"></script>
 </body>
 </html>

@@ -96,7 +96,11 @@ const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
             </ListItemButton>
             <ListItemButton
               onClick={() => {
-                onCopy(msg.content);
+                onCopy(
+                  msg.mail
+                    ? `${msg.mail.subject}\n\n${msg.mail.body}`.trim()
+                    : msg.content
+                );
                 onClose();
               }}
             >

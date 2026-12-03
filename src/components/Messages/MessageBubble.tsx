@@ -11,6 +11,8 @@ import dayjs from "dayjs";
 import { DMMessage } from "../../contexts/dm-context";
 import { TextWithImages } from "../Common/Parsers/TextWithImages";
 import { PublishDiagnosticModal } from "../Common/PublishDiagnosticModal";
+import { KIND_MAIL } from "../../nostr/mail";
+import MailMessage, { MailErrorNotice } from "./MailMessage";
 
 const SWIPE_THRESHOLD = 64;
 
@@ -144,7 +146,14 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
       flexDirection="column"
       alignItems={isMine ? "flex-end" : "flex-start"}
     >
-      <Box sx={{ position: "relative", maxWidth: "85%", "&:hover .bubble-actions": { opacity: 1 } }}>
+      <Box
+        sx={{
+          position: "relative",
+          maxWidth: msg.mail ? "95%" : "85%",
+          width: msg.mail ? "95%" : undefined,
+          "&:hover .bubble-actions": { opacity: 1 },
+        }}
+      >
         {/* Swipe-to-reply indicator — revealed as the bubble slides right */}
         <div
           ref={indicatorRef}
@@ -229,11 +238,13 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
           sx={{
             px: 2,
             py: 1.1,
-            borderRadius: "22px",
+            borderRadius: msg.mail ? 2 : "22px",
             [isMine ? "borderBottomRightRadius" : "borderBottomLeftRadius"]: "6px",
             overflow: "hidden",
-            background: isMine ? sent.bg : undefined,
-            bgcolor: isMine ? undefined : "cb.slab",
+            background: isMine && !msg.mail ? sent.bg : undefined,
+            bgcolor: msg.mail ? "background.paper" : isMine ? undefined : "cb.slab",
+            border: msg.mail ? 1 : undefined,
+            borderColor: msg.mail ? "divider" : undefined,
             cursor: "default",
             // Touch: no selection, so long-press opens the actions sheet. Mouse:
             // text stays selectable and the browser's own right-click menu works.
@@ -275,31 +286,37 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
                   lineHeight: 1.4,
                 }}
               >
-                {referencedMsg.content}
+                {referencedMsg.mail?.subject ?? referencedMsg.content}
               </Typography>
             </Box>
           )}
 
-          <Box
-            sx={{
-              color: isMine ? sent.text : "text.primary",
-              wordBreak: "break-word",
-              fontSize: "0.875rem",
-              "& a": {
-                color: isMine ? sent.link : theme.palette.primary.main,
-              },
-            }}
-          >
-            <TextWithImages
-              content={msg.content}
-              tags={msg.tags}
-              privateContent
-            />
-          </Box>
+          {msg.mail ? (
+            <MailMessage mail={msg.mail} />
+          ) : msg.kind === KIND_MAIL ? (
+            <MailErrorNotice reason={msg.mailError} />
+          ) : (
+            <Box
+              sx={{
+                color: isMine ? sent.text : "text.primary",
+                wordBreak: "break-word",
+                fontSize: "0.875rem",
+                "& a": {
+                  color: isMine ? sent.link : theme.palette.primary.main,
+                },
+              }}
+            >
+              <TextWithImages
+                content={msg.content}
+                tags={msg.tags}
+                privateContent
+              />
+            </Box>
+          )}
           <Typography
             variant="caption"
             sx={{
-              color: isMine ? sent.subtext : "text.secondary",
+              color: msg.mail ? "text.secondary" : isMine ? sent.subtext : "text.secondary",
               display: "block",
               textAlign: "right",
               mt: 0.5,

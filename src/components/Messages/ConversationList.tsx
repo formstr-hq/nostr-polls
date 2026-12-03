@@ -22,6 +22,7 @@ import { useDMContext } from "../../hooks/useDMContext";
 import { useAppContext } from "../../hooks/useAppContext";
 import { useUserContext } from "../../hooks/useUserContext";
 import { DEFAULT_IMAGE_URL } from "../../utils/constants";
+import { KIND_MAIL } from "../../nostr/mail";
 
 dayjs.extend(relativeTime);
 
@@ -78,16 +79,15 @@ const ConversationList: React.FC = () => {
       {/* The block header shows the title; actions sit on the page. */}
       <Box display="flex" justifyContent="flex-end" alignItems="center" px={1.25}>
         <Box display="flex" gap={1}>
-          {unreadTotal > 0 && (
-            <Button
-              variant="outlined"
-              startIcon={<DoneAllIcon />}
-              onClick={markAllAsRead}
-              size="small"
-            >
-              Mark all read
-            </Button>
-          )}
+          <Button
+            variant="outlined"
+            startIcon={<DoneAllIcon />}
+            onClick={markAllAsRead}
+            size="small"
+            disabled={unreadTotal === 0}
+          >
+            Mark all read
+          </Button>
           <Button
             variant="contained"
             startIcon={<AddIcon />}
@@ -118,10 +118,13 @@ const ConversationList: React.FC = () => {
             if (!otherPubkey) return null;
 
             const lastMsg = conv.messages[conv.messages.length - 1];
-            const preview =
-              lastMsg?.content?.length > 50
-                ? lastMsg.content.slice(0, 50) + "..."
-                : lastMsg?.content || "";
+            const preview = lastMsg?.mail
+              ? `Email · ${lastMsg.mail.subject}`
+              : lastMsg?.kind === KIND_MAIL
+                ? "Email"
+                : lastMsg?.content?.length > 50
+                  ? lastMsg.content.slice(0, 50) + "..."
+                  : lastMsg?.content || "";
 
             return (
               <ListItem

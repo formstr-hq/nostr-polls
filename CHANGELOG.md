@@ -1,3 +1,10 @@
+# 2.5.2
+
+- Mail from Mailstr now renders inside Messages: subject, sender, plain or HTML body, and attachments.
+- Chats open at the newest message instantly, and incoming messages no longer pull you to the bottom while you're reading older messages.
+- Mark all read is available from the messages list and chat header. Read position is stored as one watermark in your synced app settings.
+- Home now has a digest that summarises the last 24 hours of your feed.
+
 # 2.5.1
 
 - AI translation and summaries now run on Routstr instead of a local Ollama instance, so they work on desktop and mobile without extra setup.
