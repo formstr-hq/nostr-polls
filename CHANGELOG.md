@@ -1,3 +1,10 @@
+# 2.5.3
+
+- Link reading: tap the robot-head action on a link card and the AI reads the page and any internal pages it links to, then explains what is actually there.
+- Fact check: the note menu can search the web for sources behind a claim and show a verdict, explanation and sources. Both features run fully on-device and are Android-only; translation and post summaries still work on the web.
+- Wallet: a Lightning mint quote now survives a page reload or backgrounded mobile tab and resumes polling/minting when you return. The wallet balance is larger and a success message confirms exactly how many sats arrived.
+- Media and binary links no longer offer AI reading.
+
 # 2.5.2
 
 - Mail from Mailstr now renders inside Messages: subject, sender, plain or HTML body, and attachments.

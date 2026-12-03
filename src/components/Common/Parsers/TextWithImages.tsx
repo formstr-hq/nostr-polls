@@ -783,7 +783,7 @@ export const TextWithImages: React.FC<TextWithImagesProps> = ({
         <div key={lineIndex} style={{ wordBreak: "break-word" }}>
           {nodes}
           {previewUrls.map((url) => (
-            <LinkPreviewCard key={url} url={url} />
+            <LinkPreviewCard key={url} url={url} privateContent={privateContent} />
           ))}
           <br />
         </div>

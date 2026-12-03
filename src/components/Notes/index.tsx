@@ -28,7 +28,7 @@ import { useAppContext } from "../../hooks/useAppContext";
 import { DEFAULT_IMAGE_URL } from "../../utils/constants";
 import { openProfileTab, signEvent } from "../../nostr";
 import { copyToClipboard, calculateTimeAgo } from "../../utils/common";
-import { getAppBaseUrl } from "../../utils/platform";
+import { getAppBaseUrl, isNative } from "../../utils/platform";
 import { PrepareNote } from "./PrepareNote";
 import { NaddrHandlers } from "../Common/Parsers/NaddrHandlers";
 import { FeedbackMenu } from "../FeedbackMenu";
@@ -39,6 +39,7 @@ import { useResizeObserver } from "../../hooks/useResizeObserver";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import SummarizeIcon from "@mui/icons-material/Summarize";
 import TranslateIcon from "@mui/icons-material/Translate";
+import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
 import CellTowerIcon from "@mui/icons-material/CellTower";
 import { publishDeletion } from "../../utils/deletion";
 import { usePublishDiagnostic } from "../../hooks/usePublishDiagnostic";
@@ -51,7 +52,8 @@ import { useNotification } from "../../contexts/notification-context";
 import { useModeration } from "../../contexts/moderation-context";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import { NOTIFICATION_MESSAGES } from "../../constants/notifications";
-import { aiService } from "../../services/ai-service";
+import { aiService, type FactCheckResult } from "../../services/ai-service";
+import AIAnalysisDialog from "../Common/AIAnalysisDialog";
 import {
   getCachedTranslation,
   setCachedTranslation,
@@ -66,6 +68,36 @@ import { RelaySourceModal } from "../Common/RelaySourceModal";
 import { ClientChip } from "../Common/ClientChip";
 import { PublishDiagnosticModal } from "../Common/PublishDiagnosticModal";
 import { useEventRelays } from "../../hooks/useEventRelays";
+
+const factCheckLabel = (verdict: FactCheckResult["verdict"]): string => {
+  switch (verdict) {
+    case "supported":
+      return "Likely true";
+    case "contradicted":
+      return "Likely false";
+    case "mixed":
+      return "Mixed / needs context";
+    case "unverified":
+      return "Unverified";
+    default:
+      return "Unclear";
+  }
+};
+
+const factCheckColor = (
+  verdict: FactCheckResult["verdict"]
+): "success" | "error" | "warning" | "default" => {
+  switch (verdict) {
+    case "supported":
+      return "success";
+    case "contradicted":
+      return "error";
+    case "mixed":
+      return "warning";
+    default:
+      return "default";
+  }
+};
 
 function formatTimeRemaining(expTs: number): string | null {
   const secs = expTs - Math.floor(Date.now() / 1000);
@@ -218,6 +250,12 @@ export const Notes: React.FC<NotesProps> = ({
   const [translatedFrom, setTranslatedFrom] = useState<string | null>(null);
   const [isTranslating, setIsTranslating] = useState(false);
   const [showTranslation, setShowTranslation] = useState(false);
+
+  // Fact-check state (manual AI action from the note menu)
+  const [factCheckOpen, setFactCheckOpen] = useState(false);
+  const [factCheckLoading, setFactCheckLoading] = useState(false);
+  const [factCheck, setFactCheck] = useState<FactCheckResult | null>(null);
+  const [factCheckError, setFactCheckError] = useState<string | null>(null);
 
   const latestEdit = editsMap?.get(event.id);
   const displayContent = latestEdit ? latestEdit.content : event.content;
@@ -382,6 +420,40 @@ export const Notes: React.FC<NotesProps> = ({
       showNotification("Failed to translate note", "error");
     } finally {
       setIsTranslating(false);
+    }
+  };
+
+  const handleFactCheck = async () => {
+    if (!isNative) {
+      showNotification("Fact checking is available in the Android app", "info");
+      return;
+    }
+    if (!aiSettings.model) {
+      showNotification("Please configure AI settings first", "warning");
+      return;
+    }
+    if (!displayContent.trim()) {
+      showNotification("Nothing to fact check", "warning");
+      handleCloseMenu();
+      return;
+    }
+
+    setFactCheckOpen(true);
+    setFactCheckLoading(true);
+    setFactCheckError(null);
+    setFactCheck(null);
+    handleCloseMenu();
+    try {
+      const result = await aiService.factCheckClaim({
+        model: aiSettings.model,
+        claim: displayContent,
+      });
+      if (result.success && result.data) setFactCheck(result.data);
+      else setFactCheckError(result.error || "Fact check failed.");
+    } catch {
+      setFactCheckError("Fact check failed.");
+    } finally {
+      setFactCheckLoading(false);
     }
   };
 
@@ -631,6 +703,12 @@ export const Notes: React.FC<NotesProps> = ({
                   : summary
                   ? (showSummary ? "Hide Summary" : "Show Summary")
                   : "Summarize"}
+              </MenuItem>
+            )}
+            {aiSettings.model && isNative && (
+              <MenuItem onClick={handleFactCheck} disabled={factCheckLoading}>
+                <FactCheckOutlinedIcon fontSize="small" sx={{ mr: 1 }} />
+                {factCheckLoading ? "Fact checking..." : "Fact check post"}
               </MenuItem>
             )}
             {aiSettings.model && (
@@ -983,6 +1061,38 @@ export const Notes: React.FC<NotesProps> = ({
           <Button onClick={() => setEditHistoryOpen(false)}>Close</Button>
         </DialogActions>
       </Dialog>
+
+      <AIAnalysisDialog
+        open={factCheckOpen}
+        onClose={() => setFactCheckOpen(false)}
+        title="Fact check"
+        loading={factCheckLoading}
+        loadingLabel="Searching the web and reading the top sources…"
+        error={factCheckError}
+        sources={factCheck?.sources}
+      >
+        {factCheck && (
+          <Box>
+            <Box display="flex" alignItems="center" gap={1} mb={1.5} flexWrap="wrap">
+              <Chip
+                size="small"
+                label={factCheckLabel(factCheck.verdict)}
+                color={factCheckColor(factCheck.verdict)}
+              />
+              <Typography variant="caption" color="text.secondary">
+                Based on {factCheck.sources.length} web source
+                {factCheck.sources.length === 1 ? "" : "s"}
+              </Typography>
+            </Box>
+            <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", lineHeight: 1.65 }}>
+              {factCheck.explanation}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 2 }}>
+              Claim checked: “{factCheck.claim}”
+            </Typography>
+          </Box>
+        )}
+      </AIAnalysisDialog>
 
       <Dialog open={editDialogOpen} onClose={() => setEditDialogOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle>Edit note</DialogTitle>

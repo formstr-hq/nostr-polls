@@ -62,6 +62,7 @@ import {
 } from "../../services/routstr";
 
 const MODEL_KEY = "pollerama:ai-model:routstr";
+const PENDING_MINT_QUOTE_KEY = "pollerama:cashu-pending-mint-quote";
 const CUSTOM_MINT = "__custom__";
 const NODE_CACHE_TTL_MS = 5 * 60 * 1000;
 
@@ -213,8 +214,33 @@ export function RoutstrSettings() {
   const [walletWithdrawAmount, setWalletWithdrawAmount] = useState("1");
 
   const [fundAmount, setFundAmount] = useState("1");
-  const [quote, setQuote] = useState<MintQuoteInfo | null>(null);
+  const [quote, setQuote] = useState<MintQuoteInfo | null>(() => {
+    // A Lightning wallet usually backgrounds the browser. The tab can be
+    // discarded and reloaded while the user pays, so the quote must survive
+    // the page lifecycle; otherwise the paid invoice is never minted.
+    try {
+      const raw = localStorage.getItem(PENDING_MINT_QUOTE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as MintQuoteInfo;
+      if (
+        parsed &&
+        typeof parsed.mintUrl === "string" &&
+        typeof parsed.quoteId === "string" &&
+        typeof parsed.invoice === "string" &&
+        typeof parsed.amountSats === "number"
+      ) {
+        return parsed;
+      }
+    } catch {
+      // Ignore corrupt storage and start fresh.
+    }
+    return null;
+  });
   const [quoteStatus, setQuoteStatus] = useState<string | null>(null);
+  const [lastCredit, setLastCredit] = useState<{
+    sats: number;
+    balance: number;
+  } | null>(null);
   const [depositAmount, setDepositAmount] = useState("1");
 
   const [busy, setBusy] = useState<string | null>(null);
@@ -235,6 +261,14 @@ export function RoutstrSettings() {
   const walletBalance = effectiveMint
     ? (wallet?.balances[effectiveMint] ?? 0)
     : 0;
+
+  const selectedMintHost = useMemo(() => {
+    try {
+      return new URL(effectiveMint).hostname;
+    } catch {
+      return effectiveMint;
+    }
+  }, [effectiveMint]);
 
   const acceptedMints = useMemo(
     () => (nodeInfo?.mints ?? []).map(canonicalMintUrl),
@@ -336,16 +370,46 @@ export function RoutstrSettings() {
     }
   }, [model, models, aiSettings.model, setAISettings]);
 
-  // Poll a mint quote until it is paid, then mint the proofs.
+  // Keep the pending invoice across reloads / discarded mobile tabs.
+  useEffect(() => {
+    try {
+      if (quote) {
+        localStorage.setItem(PENDING_MINT_QUOTE_KEY, JSON.stringify(quote));
+        setFundAmount(String(quote.amountSats));
+      } else {
+        localStorage.removeItem(PENDING_MINT_QUOTE_KEY);
+      }
+    } catch {
+      // Storage can be unavailable in private modes; polling still works.
+    }
+  }, [quote]);
+
+  // Poll a mint quote until it is paid, then mint the proofs. Also check
+  // immediately when the tab regains focus/visibility, which is what happens
+  // when the user comes back from a Lightning wallet.
   useEffect(() => {
     if (!quote) return;
+    const activeQuote = quote;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let minting = false;
+    let checking = false;
 
-    const poll = async () => {
+    const schedule = (ms: number) => {
+      if (cancelled) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(poll, ms);
+    };
+
+    async function poll() {
+      if (cancelled || checking) return;
+      checking = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
       try {
-        const status = await checkMintQuote(quote.mintUrl, quote.quoteId);
+        const status = await checkMintQuote(activeQuote.mintUrl, activeQuote.quoteId);
         if (cancelled) return;
         if (status.issued) {
           setQuoteStatus("This quote was already issued.");
@@ -357,30 +421,71 @@ export function RoutstrSettings() {
           minting = true;
           setQuoteStatus("Paid — minting ecash…");
           try {
-            await mintFromQuote(quote.mintUrl, quote.quoteId, quote.amountSats);
+            const minted = activeQuote.amountSats;
+            await mintFromQuote(activeQuote.mintUrl, activeQuote.quoteId, minted);
             if (cancelled) return;
-            await refreshWallet();
-            setQuoteStatus(`Minted ${quote.amountSats} sats`);
-            setNotice(`Added ${quote.amountSats} sats to your wallet`);
+            setQuoteStatus(`Minted ${minted} sats`);
+            setNotice(`Added ${minted} sats to your wallet`);
+            // The proofs are stored by mintFromQuote. Clear the pending quote
+            // before refreshing the display so a failed refresh cannot cause a
+            // second mint attempt.
             setQuote(null);
+            let nextBalance = walletBalance + minted;
+            try {
+              const snapshot = await refreshWallet();
+              nextBalance =
+                snapshot.balances[canonicalMintUrl(activeQuote.mintUrl)] ??
+                snapshot.totalSats;
+            } catch {
+              // The wallet reloads from storage next time this screen mounts.
+            }
+            setLastCredit({ sats: minted, balance: nextBalance });
           } catch (err) {
-            setQuoteStatus(`Mint failed: ${errorMessage(err)}`);
+            if (!cancelled) {
+              setQuoteStatus(`Mint failed: ${errorMessage(err)}`);
+              schedule(6000);
+            }
+          } finally {
+            minting = false;
           }
           return;
         }
+        // Give a paid-but-unconfirmed invoice a grace period after the mint's
+        // advertised expiry before discarding it.
+        if (activeQuote.expiry && Date.now() > activeQuote.expiry * 1000 + 10 * 60 * 1000) {
+          setQuoteStatus("This invoice expired. Create a new one.");
+          setQuote(null);
+          return;
+        }
         setQuoteStatus("Waiting for payment…");
-        timer = setTimeout(poll, 3000);
+        schedule(3000);
       } catch (err) {
         if (cancelled) return;
         setQuoteStatus(`Could not check quote: ${errorMessage(err)}`);
-        timer = setTimeout(poll, 5000);
+        schedule(5000);
+      } finally {
+        checking = false;
       }
+    }
+
+    const checkNow = () => {
+      if (cancelled) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void poll();
     };
 
     void poll();
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", checkNow);
+      window.addEventListener("focus", checkNow);
+    }
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", checkNow);
+        window.removeEventListener("focus", checkNow);
+      }
     };
   }, [quote, refreshWallet]);
 
@@ -457,6 +562,7 @@ export function RoutstrSettings() {
     setBusy("quote");
     setQuote(null);
     setQuoteStatus(null);
+    setLastCredit(null);
     try {
       const next = await createMintQuote(effectiveMint, amount);
       setQuote(next);
@@ -1275,14 +1381,84 @@ export function RoutstrSettings() {
       <SettingsCard
         step="3"
         title="Your Cashu wallet"
-        summary={`Wallet balance: ${formatSats(walletBalance)} · on this device`}
+        defaultExpanded={Boolean(quote)}
+        summary={
+          <Box
+            component="span"
+            sx={{
+              display: "flex",
+              alignItems: "baseline",
+              gap: 0.75,
+              mt: 0.25,
+              flexWrap: "wrap",
+            }}
+          >
+            <Typography
+              component="span"
+              sx={{
+                fontSize: 20,
+                fontWeight: 800,
+                lineHeight: 1.1,
+                color: "text.primary",
+              }}
+            >
+              {formatSats(walletBalance)}
+            </Typography>
+            <Typography
+              component="span"
+              variant="caption"
+              color={lastCredit ? "success.main" : "text.secondary"}
+            >
+              {lastCredit
+                ? `Payment received · +${formatSats(lastCredit.sats)}`
+                : "in your wallet · tap to manage"}
+            </Typography>
+          </Box>
+        }
       >
 
-        <Box mt={1.5} display="flex" alignItems="center" gap={2}>
-          <Typography variant="body2">
-            Wallet balance: <strong>{formatSats(walletBalance)}</strong>
-          </Typography>
-          <Button size="small" onClick={() => void refreshWallet()}>
+        <Box
+          mt={1.5}
+          p={2}
+          display="flex"
+          alignItems="center"
+          gap={2}
+          flexWrap="wrap"
+          sx={{
+            borderRadius: 2,
+            bgcolor: "action.hover",
+            border: 1,
+            borderColor: "divider",
+          }}
+        >
+          <Box flex={1} minWidth={0}>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{
+                display: "block",
+                textTransform: "uppercase",
+                letterSpacing: "0.08em",
+                fontWeight: 700,
+              }}
+            >
+              Your wallet balance
+            </Typography>
+            <Typography
+              variant="h4"
+              sx={{ fontWeight: 800, lineHeight: 1.1, mt: 0.25 }}
+            >
+              {formatSats(walletBalance)}
+            </Typography>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: "block", mt: 0.5 }}
+            >
+              Stored on this device · {selectedMintHost || "no mint selected"}
+            </Typography>
+          </Box>
+          <Button size="small" variant="outlined" onClick={() => void refreshWallet()}>
             Refresh
           </Button>
         </Box>
@@ -1409,6 +1585,17 @@ export function RoutstrSettings() {
               </Typography>
             </Box>
           </Box>
+        )}
+
+        {lastCredit && (
+          <Alert
+            severity="success"
+            sx={{ mt: 2 }}
+            onClose={() => setLastCredit(null)}
+          >
+            Payment received: +{formatSats(lastCredit.sats)}. Your wallet balance
+            is now <strong>{formatSats(lastCredit.balance)}</strong>.
+          </Alert>
         )}
 
         <Divider sx={{ my: 2 }} />
