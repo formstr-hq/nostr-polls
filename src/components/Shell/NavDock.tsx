@@ -24,14 +24,16 @@ const DESTINATIONS = [
 export const DOCK_CLEARANCE = 96;
 
 /**
- * Bottom padding that keeps content clear of the dock. Collapses while the dock
- * is hidden for immersive scrolling so no empty band is left behind.
+ * Bottom padding that keeps the end of scrolling content clear of the dock.
+ *
+ * Deliberately does not collapse while immersive scrolling hides the dock: the
+ * dock comes back as soon as the reader scrolls up, and without this reserved
+ * space the last post's feedback row can be trapped underneath it with nowhere
+ * left to scroll.
  */
 export function useDockClearance() {
-  const hidden = useImmersiveHidden();
   return {
-    pb: { xs: hidden ? "0px" : `${DOCK_CLEARANCE}px`, md: 0 },
-    transition: "padding-bottom .28s cubic-bezier(.2,0,0,1)",
+    pb: { xs: `${DOCK_CLEARANCE}px`, md: 0 },
   };
 }
 

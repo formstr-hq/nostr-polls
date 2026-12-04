@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { Box } from "@mui/material";
+import { useLocation } from "react-router-dom";
 import { useImmersiveHidden } from "../../contexts/ImmersiveScrollContext";
 
 // Must cover the loader's offset + stroke (see Header/HeaderLoadingEdge).
@@ -11,7 +12,12 @@ const LOADER_ROOM = 12;
  * space instead of being covered.
  */
 const CollapsibleHeader: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const hidden = useImmersiveHidden();
+  const location = useLocation();
+  const immersiveHidden = useImmersiveHidden();
+  // The composer's only Post button lives in the header. Hiding the header
+  // while someone edits a long post would leave them unable to publish, so this
+  // page opts out of immersive header hiding entirely.
+  const hidden = immersiveHidden && location.pathname !== "/create";
   const ref = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
 

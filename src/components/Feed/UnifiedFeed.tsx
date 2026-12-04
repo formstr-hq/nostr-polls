@@ -6,6 +6,7 @@ import { useNotification } from "../../contexts/notification-context";
 import useTopicExplorerScroll from "../../hooks/useTopicExplorerScroll";
 import PullToRefresh from "../Common/PullToRefresh";
 import { useFeedActions } from "../../contexts/FeedActionsContext";
+import { DOCK_CLEARANCE } from "../Shell/NavDock";
 
 interface UnifiedFeedProps<T> {
   // Data
@@ -53,6 +54,30 @@ interface UnifiedFeedProps<T> {
   followOutput?: boolean;
   virtuosoRef?: React.RefObject<VirtuosoHandle | null>;
 }
+
+/**
+ * Virtuoso owns the feed's scroll element, so the dock clearance has to live
+ * inside its footer. Without this the last post's feedback row can be trapped
+ * under the floating dock at the end of the feed.
+ */
+const FeedFooter: React.FC<{ loadingMore?: boolean }> = ({ loadingMore }) => (
+  <>
+    {loadingMore && (
+      <Box sx={{ display: "flex", justifyContent: "center", p: 2 }}>
+        <CircularProgress size={24} />
+      </Box>
+    )}
+    <Box
+      aria-hidden
+      sx={{
+        height: {
+          xs: `calc(${DOCK_CLEARANCE}px + env(safe-area-inset-bottom))`,
+          md: 0,
+        },
+      }}
+    />
+  </>
+);
 
 function UnifiedFeed<T>({
   data,
@@ -171,12 +196,7 @@ function UnifiedFeed<T>({
         followOutput={followOutput}
         components={{
           ...(ListHeader ? { Header: ListHeader } : {}),
-          Footer: () =>
-            loadingMore ? (
-              <Box sx={{ display: "flex", justifyContent: "center", p: 2 }}>
-                <CircularProgress size={24} />
-              </Box>
-            ) : null,
+          Footer: () => <FeedFooter loadingMore={loadingMore} />,
         }}
       />
     );
@@ -209,14 +229,7 @@ function UnifiedFeed<T>({
             onScroll={isImmersive ? handleScroll : undefined}
             components={{
               ...(ListHeader ? { Header: ListHeader } : {}),
-              Footer: () =>
-                loadingMore ? (
-                  <Box
-                    sx={{ display: "flex", justifyContent: "center", p: 2 }}
-                  >
-                    <CircularProgress size={24} />
-                  </Box>
-                ) : null,
+              Footer: () => <FeedFooter loadingMore={loadingMore} />,
             }}
           />
         )}

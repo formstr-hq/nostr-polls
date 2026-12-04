@@ -1,3 +1,8 @@
+# 2.5.4
+
+- The bottom navigation no longer covers a post's feedback row at the end of a feed, note, or poll.
+- The header and its Post button no longer disappear while composing a note or poll.
+
 # 2.5.3
 
 - Link reading: tap the robot-head action on a link card and the AI reads the page and any internal pages it links to, then explains what is actually there.
