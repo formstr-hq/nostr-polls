@@ -1,11 +1,13 @@
 import { Event } from "nostr-tools";
 import {
   buildMoneroUri,
+  buildNanoUri,
   buildPaytoTags,
   getPaytoTarget,
   getPaytoTargets,
   isValidMoneroAddress,
   isValidMoneroAddressStrict,
+  isValidNanoAddress,
   type PaytoTarget,
 } from "../payto";
 
@@ -98,5 +100,49 @@ describe("payto (NIP-A3) utils", () => {
       `monero:${MONERO_ADDR}?tx_amount=0.1`
     );
     expect(buildMoneroUri(MONERO_ADDR, 0)).toBe(`monero:${MONERO_ADDR}`);
+  });
+
+  // The example address from the NIP-A3 text and the Nano genesis account.
+  const NANO_ADDR =
+    "nano_1dctqbmqxfppo9pswbm6kg9d4s4mbraqn8i4m7ob9gnzz91aurmuho48jx3c";
+  const NANO_GENESIS =
+    "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3";
+
+  it("validates nano addresses including the checksum", () => {
+    expect(isValidNanoAddress(NANO_ADDR)).toBe(true);
+    expect(isValidNanoAddress(NANO_GENESIS)).toBe(true);
+    // Legacy xrb_ prefix encodes the same account.
+    expect(isValidNanoAddress("xrb_" + NANO_GENESIS.slice(5))).toBe(true);
+  });
+
+  it("rejects nano addresses with a mistyped character", () => {
+    // Last checksum character changed.
+    expect(isValidNanoAddress(NANO_GENESIS.slice(0, -1) + "1")).toBe(false);
+    // One public-key character changed (checksum no longer matches).
+    const key = NANO_GENESIS.split("");
+    key[20] = key[20] === "a" ? "b" : "a";
+    expect(isValidNanoAddress(key.join(""))).toBe(false);
+  });
+
+  it("rejects malformed nano addresses", () => {
+    expect(isValidNanoAddress("")).toBe(false);
+    expect(isValidNanoAddress(NANO_GENESIS.slice(5))).toBe(false); // no prefix
+    expect(isValidNanoAddress(NANO_GENESIS.slice(0, -1))).toBe(false); // short
+    expect(isValidNanoAddress(NANO_GENESIS + "1")).toBe(false); // long
+    expect(isValidNanoAddress(NANO_GENESIS.toUpperCase())).toBe(false);
+    expect(isValidNanoAddress(" " + NANO_GENESIS)).toBe(false);
+    // First character must be 1 or 3 (the 4 padding bits are zero).
+    expect(isValidNanoAddress("nano_5" + NANO_GENESIS.slice(6))).toBe(false);
+    // 0, 2, l and v are not in the Nano alphabet.
+    expect(isValidNanoAddress(NANO_GENESIS.slice(0, 10) + "0" + NANO_GENESIS.slice(11))).toBe(false);
+  });
+
+  it("builds nano URIs with and without a raw amount", () => {
+    expect(buildNanoUri(NANO_ADDR)).toBe(`nano:${NANO_ADDR}`);
+    // 1 XNO = 10^30 raw, kept exact as a whole number.
+    expect(buildNanoUri(NANO_ADDR, 10n ** 30n)).toBe(
+      `nano:${NANO_ADDR}?amount=1${"0".repeat(30)}`
+    );
+    expect(buildNanoUri(NANO_ADDR, 0n)).toBe(`nano:${NANO_ADDR}`);
   });
 });
