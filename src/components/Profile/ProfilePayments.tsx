@@ -12,7 +12,9 @@ import QrCode2Icon from "@mui/icons-material/QrCode2Rounded";
 import {
   PaytoTarget,
   buildMoneroUri,
+  buildNanoUri,
   fetchPaytoTargets,
+  isValidNanoAddress,
 } from "../../utils/payto";
 import { copyToClipboard } from "../../utils/common";
 import { useNotification } from "../../contexts/notification-context";
@@ -73,6 +75,11 @@ function qrValueFor(type: string, address: string): string {
       return address.startsWith("monero:") ? address : buildMoneroUri(address);
     case "bitcoin":
       return address.startsWith("bitcoin:") ? address : `bitcoin:${address}`;
+    case "nano":
+      // Only a checksum-valid account becomes a wallet URI; anything else
+      // stays the plain text the author published.
+      if (address.startsWith("nano:")) return address;
+      return isValidNanoAddress(address) ? buildNanoUri(address) : address;
     default:
       return address;
   }

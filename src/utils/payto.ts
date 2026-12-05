@@ -1,4 +1,5 @@
 import { Event } from "nostr-tools";
+import { blake2b } from "@noble/hashes/blake2.js";
 import { dataLayer } from "@formstr/local-relay";
 import { collectOnce } from "../dataLayer/collect";
 
@@ -257,6 +258,68 @@ export function buildMoneroUri(address: string, amountXmr?: number): string {
   let uri = `monero:${address}`;
   if (amountXmr && amountXmr > 0) {
     uri += `?tx_amount=${amountXmr}`;
+  }
+  return uri;
+}
+
+/** Nano's base32 alphabet (no 0, 2, l or v). */
+const NANO_ALPHABET = "13456789abcdefghijkmnopqrstuwxyz";
+const NANO_ADDRESS_RE = /^(?:nano|xrb)_([13][13456789abcdefghijkmnopqrstuwxyz]{59})$/;
+
+/**
+ * Decode Nano base32 into `byteLength` bytes. Any leading bits beyond
+ * byteLength * 8 are padding (NANO_ADDRESS_RE already forces them to zero
+ * for the 52-character public key part).
+ */
+function nanoBase32ToBytes(chars: string, byteLength: number): Uint8Array {
+  const out = new Uint8Array(byteLength);
+  let skip = chars.length * 5 - byteLength * 8;
+  let value = 0;
+  let bits = 0;
+  let index = 0;
+  for (const c of chars) {
+    const v = NANO_ALPHABET.indexOf(c);
+    for (let b = 4; b >= 0; b--) {
+      if (skip > 0) {
+        skip--;
+        continue;
+      }
+      value = (value << 1) | ((v >> b) & 1);
+      bits++;
+      if (bits === 8) {
+        out[index++] = value;
+        value = 0;
+        bits = 0;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Validate a Nano account address (nano_ or legacy xrb_ prefix), including
+ * its 40-bit checksum: the last 8 characters must be the byte-reversed
+ * 5-byte BLAKE2b digest of the 32-byte public key. A single mistyped
+ * character fails here instead of producing a payable QR code.
+ */
+export function isValidNanoAddress(address: string): boolean {
+  const match = NANO_ADDRESS_RE.exec(address);
+  if (!match) return false;
+  const body = match[1];
+  const publicKey = nanoBase32ToBytes(body.slice(0, 52), 32);
+  const checksum = nanoBase32ToBytes(body.slice(52), 5);
+  const digest = blake2b(publicKey, { dkLen: 5 }).reverse();
+  return digest.every((byte, i) => byte === checksum[i]);
+}
+
+/**
+ * Nano payment URI: nano:<address>[?amount=<raw>]. The amount, when given,
+ * is in raw (1 XNO = 10^30 raw) as a whole number, never a float.
+ */
+export function buildNanoUri(address: string, amountRaw?: bigint): string {
+  let uri = `nano:${address}`;
+  if (amountRaw !== undefined && amountRaw > 0n) {
+    uri += `?amount=${amountRaw.toString()}`;
   }
   return uri;
 }
